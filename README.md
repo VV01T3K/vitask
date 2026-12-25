@@ -125,7 +125,7 @@ errors. The qwen row says little: 19 of its cases hit the rate limit. Full repor
 | Server   | Worker + one `WorkspaceObject` (SQLite) per user, TypeScript                  |
 | Agent    | pi-durable 1.5.2, pi-ai 1.5.2 (Groq provider), pi-schema for tool parameters  |
 | Model    | Groq `openai/gpt-oss-120b`                                                    |
-| Accounts | Better Auth 1.7.25 with the passkey plugin, D1                                |
+| Accounts | Better Auth 1.7 with the passkey plugin, D1                                   |
 | Contract | `packages/protocol`: zod 4 schemas for the domain, HTTP API and WebSocket     |
 | Web      | React 19, Vite, Tailwind CSS 4, no router or data library (one reducer store) |
 | Tooling  | pnpm workspaces, vite-plus (`vp`, `vpr` = `vp run`) for format, lint, test    |
@@ -133,7 +133,7 @@ errors. The qwen row says little: 19 of its cases hit the rate limit. Full repor
 
 ## Run it locally
 
-Needs Node 24 or newer, the vite-plus CLI (`vp`), [celld 0.6.3](https://github.com/denoland/celld/releases/tag/v0.6.3) and a
+Needs Node 24.11 or newer (24 or 26), the vite-plus CLI (`vp`), [celld 0.6.3](https://github.com/denoland/celld/releases/tag/v0.6.3) and a
 [Groq API key](https://console.groq.com/keys) (the free tier works).
 
 ```bash

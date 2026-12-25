@@ -12,7 +12,7 @@ x-bucket-env: &bucket-env
 services:
   # celld keeps deployments, every workspace's SQLite and the D1 accounts database here.
   s3:
-    image: rustfs/rustfs:1.0.6
+    image: rustfs/rustfs:1.1.0
     command: ["/data"]
     environment:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY}
@@ -27,7 +27,7 @@ services:
 
   # Creates the bucket once. 409 means it already exists.
   bucket:
-    image: curlimages/curl:8.23.0
+    image: curlimages/curl:8.24.0
     environment: *bucket-env
     entrypoint: ["sh", "-c"]
     command:

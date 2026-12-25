@@ -21,11 +21,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261116.1",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@types/node": "catalog:",
     "esbuild": "0.28.2",
     "typescript": "catalog:",
-    "vite-plus": "0.1.20",
-    "wrangler": "4.163.0"
+    "vite-plus": "catalog:",
+    "wrangler": "4.176.0"
   }
 }

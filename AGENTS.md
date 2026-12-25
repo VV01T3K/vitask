@@ -15,7 +15,7 @@ protocol, approval flow, celld workarounds, decisions), `docs/deploy.md` (Docker
 Setup: copy `apps/worker/.dev.vars.example` to `apps/worker/.dev.vars` and set `GROQ_API_KEY` (keep
 `D1_DEV_MIGRATIONS=apply`). celld must be on PATH or in `~/.local/bin`.
 
-Accounts (`apps/worker/src/auth.ts`, `identity.ts`): Better Auth 1.7.25 with passkeys only, users and sessions in the
+Accounts (`apps/worker/src/auth.ts`, `identity.ts`): Better Auth 1.7 with passkeys only, users and sessions in the
 D1 database `vitask-auth` (binding `DB`). Visitors start anonymous: a signed `vitask_ws` cookie names their
 `WorkspaceObject`, no account needed. A user row carries `workspaceId`, the object it owns; signing up adopts the
 visitor's anonymous workspace (user-create hook), and once owned, only that account's session reaches it. Signing in
