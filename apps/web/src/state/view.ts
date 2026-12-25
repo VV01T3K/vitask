@@ -6,8 +6,8 @@ import type { State } from "./types.ts";
 export type ViewSource = Pick<State, "server" | "ops">;
 
 /** Tasks as the user should see them: the server's, with unconfirmed actions applied in order. */
-export function viewTasks(state: ViewSource): Task[] {
-  let tasks = state.server?.tasks ?? [];
+export function viewTasks(state: ViewSource): readonly Task[] {
+  let tasks: readonly Task[] = state.server?.tasks ?? [];
   for (const op of state.ops) {
     switch (op.kind) {
       case "task.create":
@@ -25,8 +25,8 @@ export function viewTasks(state: ViewSource): Task[] {
   return tasks;
 }
 
-export function viewTimers(state: ViewSource): CareTimer[] {
-  let timers = state.server?.timers ?? [];
+export function viewTimers(state: ViewSource): readonly CareTimer[] {
+  let timers: readonly CareTimer[] = state.server?.timers ?? [];
   for (const op of state.ops) {
     if (op.kind === "timer.patch")
       timers = timers.map((timer) => (timer.id === op.timerId ? { ...timer, ...op.patch } : timer));
@@ -49,7 +49,7 @@ export type TaskTree = { task: Task; steps: Task[] };
 const byOrder = (a: Task, b: Task) => a.order - b.order || a.createdAt - b.createdAt;
 
 /** Top-level tasks with their steps; open ones by order, done ones newest first. */
-export function taskTree(tasks: Task[]): { open: TaskTree[]; done: TaskTree[] } {
+export function taskTree(tasks: readonly Task[]): { open: TaskTree[]; done: TaskTree[] } {
   const steps = new Map<string, Task[]>();
   for (const task of tasks) {
     if (task.parentId === null) continue;

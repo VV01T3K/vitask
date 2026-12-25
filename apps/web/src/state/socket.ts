@@ -1,4 +1,5 @@
 import { ServerMessage, type ClientMessage } from "@vitask/protocol";
+import * as Schema from "effect/Schema";
 
 import type { Action } from "./types.ts";
 
@@ -11,6 +12,8 @@ export type SocketEnv = {
   clearTimeout: (handle: unknown) => void;
   isOnline: () => boolean;
 };
+
+const decodeMessage = Schema.decodeUnknownResult(Schema.fromJsonString(ServerMessage));
 
 const BACKOFF_BASE_MS = 500;
 const BACKOFF_MAX_MS = 30_000;
@@ -95,22 +98,15 @@ export class LiveSocket {
   }
 
   #onMessage(raw: string): void {
-    let data: unknown;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      data = undefined;
-    }
-    const parsed = ServerMessage.safeParse(data);
-    if (!parsed.success) {
+    const message = decodeMessage(raw);
+    if (message._tag === "Failure") {
       // Our copy may now differ from the server's: start over from a snapshot.
-      console.warn("vitask: dropped an invalid server message", parsed.error.issues);
+      console.warn("vitask: dropped an invalid server message", message.failure.message);
       this.#send({ type: "resync" });
       return;
     }
-    const message = parsed.data;
     this.#schedulePing(); // any message proves the line is alive
-    this.dispatch({ type: "message", message });
+    this.dispatch({ type: "message", message: message.success });
   }
 
   #send(message: ClientMessage): void {

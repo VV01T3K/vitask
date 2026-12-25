@@ -26,11 +26,8 @@ dist
 
 .env*
 !.env.example
-# celld / wrangler local state and secrets
-.dev.vars
-.celld/
-.wrangler/
-.deploy.wrangler.jsonc
+# Alchemy's local data, and its state with the generated secrets
+.alchemy/
 
 # apps/web builds into the Worker's asset directory
 apps/worker/public/

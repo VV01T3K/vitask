@@ -1,9 +1,10 @@
 import { PROTOCOL_VERSION, WS_PATH } from "@vitask/protocol";
+import * as Effect from "effect/Effect";
 
 import { accountsFor, createAuth, type Auth, type AuthSettings } from "./auth.ts";
-import { applyDevMigrations } from "./dev-migrations.ts";
-import { authSettingsFromEnv, type Env } from "./env.ts";
-import { apiError, json, originAllowed } from "./http.ts";
+import { applyMigrations } from "./d1-migrations.ts";
+import { authSettings, coaching, type Env } from "./env.ts";
+import { apiError, originAllowed } from "./http.ts";
 import { resolveIdentity } from "./identity.ts";
 
 export { WorkspaceObject } from "./workspace-object.ts";
@@ -11,75 +12,80 @@ export { WorkspaceObject } from "./workspace-object.ts";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const AUTH_PATH = "/api/auth";
 
-type AuthRuntime = { auth: Auth; settings: AuthSettings };
+type App = { readonly auth: Auth; readonly settings: AuthSettings };
 
-// One Better Auth instance per isolate and environment: building it is not free, and it holds no request state.
-const runtimes = new WeakMap<Env, AuthRuntime>();
+// One Better Auth instance per isolate: building it is not free, and it holds no request state. It is shared only once
+// it is ready, because a request must not wait for I/O that belongs to another one, which may be cancelled.
+const apps = new WeakMap<Env, App>();
 
-/**
- * WORKAROUND for celld 0.6.3: a request that awaits a promise settled by I/O another request started can start no
- * I/O of its own afterwards; its D1 queries and timers never complete (wrangler/workerd has no such limit). Better
- * Auth initialises itself with D1 queries, so a runtime is shared only once it is fully initialised, and a request
- * that finds none builds its own instead of waiting for another request's. Once celld fixes this, the cache can hold
- * the instance from the start.
- */
-async function authRuntime(env: Env): Promise<AuthRuntime | { missing: string[] }> {
-  const cached = runtimes.get(env);
-  if (cached) return cached;
-  const settings = authSettingsFromEnv(env);
-  if ("missing" in settings) return settings;
-  if (env.D1_DEV_MIGRATIONS === "apply") await applyDevMigrations(env.DB);
-  const auth = createAuth(settings, env.DB);
-  await auth.$context;
-  const runtime = { auth, settings };
-  runtimes.set(env, runtime);
-  return runtime;
-}
+const openApp = Effect.fnUntraced(function* (env: Env) {
+  const open = apps.get(env);
+  if (open) return open;
+  const settings = yield* authSettings(env);
+  // The workspace object needs these; checked here, so that a missing key is reported instead of breaking the object.
+  yield* coaching(env);
+  const auth = yield* Effect.promise(async () => {
+    if (env.D1_MIGRATIONS === "apply") await applyMigrations(env.DB);
+    const created = createAuth(settings, env.DB);
+    await created.$context;
+    return created;
+  });
+  const app = { auth, settings };
+  apps.set(env, app);
+  return app;
+});
 
-async function handleApi(request: Request, env: Env, runtime: AuthRuntime): Promise<Response> {
-  const url = new URL(request.url);
-  if (url.pathname === AUTH_PATH || url.pathname.startsWith(`${AUTH_PATH}/`))
-    return runtime.auth.handler(request);
+/** Sends the request to the workspace object of whoever is asking. */
+const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
+  const { auth, settings } = yield* openApp(env);
+  const { pathname } = new URL(request.url);
+  if (pathname === AUTH_PATH || pathname.startsWith(`${AUTH_PATH}/`))
+    return yield* Effect.promise(() => auth.handler(request));
 
   const upgrade =
-    url.pathname === WS_PATH && request.headers.get("Upgrade")?.toLowerCase() === "websocket";
-  if (
-    (upgrade || !SAFE_METHODS.has(request.method)) &&
-    !originAllowed(request, env.ALLOWED_ORIGINS)
-  ) {
+    pathname === WS_PATH && request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+  const changes = upgrade || !SAFE_METHODS.has(request.method);
+  if (changes && !originAllowed(request, [settings.appUrl, ...settings.extraOrigins]))
     return apiError("forbidden_origin", "Cross-origin requests are not allowed");
-  }
-  if (url.pathname === WS_PATH && !upgrade)
+  if (pathname === WS_PATH && !upgrade)
     return apiError("bad_request", "Expected a WebSocket upgrade");
 
-  const identity = await resolveIdentity(
-    request,
-    runtime.settings.cookieSecret,
-    accountsFor(runtime.auth),
-    { mint: !upgrade, secure: new URL(runtime.settings.appUrl).protocol === "https:" },
+  const identity = yield* Effect.promise(() =>
+    resolveIdentity(request, settings.cookieSecret, accountsFor(auth), {
+      mint: !upgrade,
+      secure: settings.appUrl.startsWith("https:"),
+    }),
   );
   if (!identity)
     return apiError("unauthorized", "Load /api/snapshot first to get a workspace cookie");
 
-  const stub = env.WORKSPACE.get(env.WORKSPACE.idFromName(identity.workspaceId));
-  const response = await stub.fetch(request);
+  const workspace = env.WORKSPACE.getByName(identity.workspaceId);
+  const response = yield* Effect.promise(() => workspace.fetch(request));
   if (!identity.setCookie) return response;
   const withCookie = new Response(response.body, response);
   withCookie.headers.append("Set-Cookie", identity.setCookie);
   return withCookie;
-}
+});
+
+const answer = (request: Request, env: Env) =>
+  handleApi(request, env).pipe(
+    Effect.catchTag("ConfigError", (error) =>
+      Effect.succeed(apiError("internal", `Not configured: ${error.message}`)),
+    ),
+    Effect.catchDefect((defect) =>
+      Effect.as(
+        Effect.logError("The request failed", defect),
+        apiError("internal", "Something went wrong."),
+      ),
+    ),
+  );
 
 export default {
-  async fetch(request, env): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-      if (url.pathname === "/api/health") return json({ ok: true, protocol: PROTOCOL_VERSION });
-      const runtime = await authRuntime(env);
-      if ("missing" in runtime)
-        return apiError("internal", `Not configured: ${runtime.missing.join(", ")}`);
-      return handleApi(request, env, runtime);
-    }
-    if (env.ASSETS) return env.ASSETS.fetch(request);
-    return new Response("Not found", { status: 404 });
+  fetch(request, env) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/health") return Response.json({ ok: true, protocol: PROTOCOL_VERSION });
+    if (pathname === "/api" || pathname.startsWith("/api/"))
+      return Effect.runPromise(answer(request, env));
+    return env.ASSETS.fetch(request);
   },
 } satisfies ExportedHandler<Env>;

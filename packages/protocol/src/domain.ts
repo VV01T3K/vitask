@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as Schema from "effect/Schema";
 
 /** Limits shared by the API and the store. */
 export const LIMITS = {
@@ -14,25 +14,33 @@ export const LIMITS = {
   timerIntervalSeconds: { min: 1, max: 24 * 60 * 60 },
 } as const;
 
-export const Id = z.string().min(1).max(64);
-export const Timestamp = z.number().int().nonnegative();
+const text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
+const wholeBetween = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
-export const TaskStatus = z.enum(["open", "done"]);
+export const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64));
+export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const Timestamp = Count;
 
-export const Task = z.object({
+export const TaskTitle = text(LIMITS.taskTitle).check(Schema.isMinLength(1));
+export const TaskNotes = text(LIMITS.taskNotes);
+export const TaskStatus = Schema.Literals(["open", "done"]);
+export const EstimateMinutes = wholeBetween(1, LIMITS.estimateMinutes);
+
+export const Task = Schema.Struct({
   id: Id,
-  title: z.string().min(1).max(LIMITS.taskTitle),
-  notes: z.string().max(LIMITS.taskNotes),
+  title: TaskTitle,
+  notes: TaskNotes,
   status: TaskStatus,
   /** A step of another task, one level deep. */
-  parentId: Id.nullable(),
-  estimateMinutes: z.number().int().min(1).max(LIMITS.estimateMinutes).nullable(),
-  order: z.number(),
+  parentId: Schema.NullOr(Id),
+  estimateMinutes: Schema.NullOr(EstimateMinutes),
+  order: Schema.Finite,
   createdAt: Timestamp,
   updatedAt: Timestamp,
-  completedAt: Timestamp.nullable(),
+  completedAt: Schema.NullOr(Timestamp),
 });
-export type Task = z.infer<typeof Task>;
+export type Task = typeof Task.Type;
 
 export const TIMER_ICONS = [
   "clock",
@@ -50,102 +58,106 @@ export const TIMER_ICONS = [
   "sun",
   "night",
 ] as const;
-export const TimerIcon = z.enum(TIMER_ICONS);
-export type TimerIcon = z.infer<typeof TimerIcon>;
-export const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+export const TimerIcon = Schema.Literals(TIMER_ICONS);
+export type TimerIcon = typeof TimerIcon.Type;
+export const HexColor = Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/));
 
-export const CareTimer = z.object({
+export const TimerLabel = text(LIMITS.timerLabel).check(Schema.isMinLength(1));
+export const TimerPurpose = text(LIMITS.timerPurpose);
+export const TimerInstructions = text(LIMITS.timerInstructions);
+export const TimerInterval = wholeBetween(
+  LIMITS.timerIntervalSeconds.min,
+  LIMITS.timerIntervalSeconds.max,
+);
+
+export const CareTimer = Schema.Struct({
   id: Id,
-  label: z.string().min(1).max(LIMITS.timerLabel),
+  label: TimerLabel,
   /** What the break is for, shown on the card ("Drink some water"). */
-  purpose: z.string().max(LIMITS.timerPurpose),
+  purpose: TimerPurpose,
   /** How the user wants to be nudged; fed to the nudge prompt as user data. */
-  instructions: z.string().max(LIMITS.timerInstructions),
-  intervalSeconds: z
-    .number()
-    .int()
-    .min(LIMITS.timerIntervalSeconds.min)
-    .max(LIMITS.timerIntervalSeconds.max),
-  enabled: z.boolean(),
+  instructions: TimerInstructions,
+  intervalSeconds: TimerInterval,
+  enabled: Schema.Boolean,
   icon: TimerIcon,
   color: HexColor,
-  isDefault: z.boolean(),
+  isDefault: Schema.Boolean,
   /** Next server-side fire time while a session is active, otherwise null. */
-  nextFireAt: Timestamp.nullable(),
+  nextFireAt: Schema.NullOr(Timestamp),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
-export type CareTimer = z.infer<typeof CareTimer>;
+export type CareTimer = typeof CareTimer.Type;
 
-export const SessionStatus = z.enum(["active", "wrapping_up", "ended"]);
-export const SessionEndReason = z.enum(["user", "max_length"]);
+export const SessionStatus = Schema.Literals(["active", "wrapping_up", "ended"]);
+export const SessionEndReason = Schema.Literals(["user", "max_length"]);
 
-export const Session = z.object({
+export const TextSource = Schema.Literals(["ai", "fallback"]);
+export type TextSource = typeof TextSource.Type;
+
+export const Session = Schema.Struct({
   id: Id,
   status: SessionStatus,
   startedAt: Timestamp,
-  endedAt: Timestamp.nullable(),
-  endReason: SessionEndReason.nullable(),
+  endedAt: Schema.NullOr(Timestamp),
+  endReason: Schema.NullOr(SessionEndReason),
   /** Hard stop for care timers; the session ends by itself at this time. */
   maxEndsAt: Timestamp,
-  debrief: z.string().nullable(),
-  debriefSource: z.enum(["ai", "fallback"]).nullable(),
+  debrief: Schema.NullOr(Schema.String),
+  debriefSource: Schema.NullOr(TextSource),
 });
-export type Session = z.infer<typeof Session>;
+export type Session = typeof Session.Type;
 
-export const TextSource = z.enum(["ai", "fallback"]);
-export type TextSource = z.infer<typeof TextSource>;
-
-export const Nudge = z.object({
+export const Nudge = Schema.Struct({
   id: Id,
   sessionId: Id,
   timerId: Id,
-  timerLabel: z.string(),
-  message: z.string(),
+  timerLabel: Schema.String,
+  message: Schema.String,
   source: TextSource,
   firedAt: Timestamp,
 });
-export type Nudge = z.infer<typeof Nudge>;
+export type Nudge = typeof Nudge.Type;
 
-export const Hype = z.object({
+export const Hype = Schema.Struct({
   taskId: Id,
-  taskTitle: z.string(),
-  sessionId: Id.nullable(),
+  taskTitle: Schema.String,
+  sessionId: Schema.NullOr(Id),
   /** Null while the coach is still writing it. */
-  message: z.string().nullable(),
-  source: TextSource.nullable(),
+  message: Schema.NullOr(Schema.String),
+  source: Schema.NullOr(TextSource),
   createdAt: Timestamp,
 });
-export type Hype = z.infer<typeof Hype>;
+export type Hype = typeof Hype.Type;
 
-/** What a model request was for. `chat` only appears on rows logged before the coach chat was removed. */
-export const Trigger = z.enum(["chat", "hype", "nudge", "wrapup"]);
-export type Trigger = z.infer<typeof Trigger>;
+/** What a model request was for. */
+export const Trigger = Schema.Literals(["hype", "nudge", "wrapup"]);
+export type Trigger = typeof Trigger.Type;
 
-export const TurnOutcome = z.enum(["ok", "error", "aborted", "length", "budget_exhausted"]);
-export type TurnOutcome = z.infer<typeof TurnOutcome>;
+export const TurnOutcome = Schema.Literals(["ok", "error", "length", "budget_exhausted"]);
+export type TurnOutcome = typeof TurnOutcome.Type;
 
 /** One model request. */
-export const TurnLogEntry = z.object({
+export const TurnLogEntry = Schema.Struct({
   id: Id,
   at: Timestamp,
   trigger: Trigger,
-  /** The durable task the text was written for. */
-  runId: z.string().nullable(),
-  provider: z.string(),
-  model: z.string(),
-  inputTokens: z.number().int().nonnegative(),
-  outputTokens: z.number().int().nonnegative(),
-  cacheReadTokens: z.number().int().nonnegative(),
-  costUsd: z.number().nonnegative().nullable(),
-  latencyMs: z.number().int().nonnegative().nullable(),
+  /** What the text was written for, such as `hype:<task id>`. */
+  runId: Schema.NullOr(Schema.String),
+  provider: Schema.String,
+  model: Schema.String,
+  inputTokens: Count,
+  outputTokens: Count,
+  cacheReadTokens: Count,
+  costUsd: Schema.NullOr(Schema.Finite),
+  latencyMs: Schema.NullOr(Count),
   outcome: TurnOutcome,
-  error: z.string().nullable(),
+  error: Schema.NullOr(Schema.String),
 });
-export type TurnLogEntry = z.infer<typeof TurnLogEntry>;
+export type TurnLogEntry = typeof TurnLogEntry.Type;
 
-export const BudgetStatus = z.object({
-  dailyTokenLimit: z.number().int().nonnegative(),
-  tokensUsedToday: z.number().int().nonnegative(),
+export const BudgetStatus = Schema.Struct({
+  dailyTokenLimit: Count,
+  tokensUsedToday: Count,
 });
-export type BudgetStatus = z.infer<typeof BudgetStatus>;
+export type BudgetStatus = typeof BudgetStatus.Type;

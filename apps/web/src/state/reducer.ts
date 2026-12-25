@@ -18,20 +18,20 @@ const HYPES_KEPT = 20;
 type WithId = { id: string };
 type Versioned = WithId & { updatedAt: number };
 
-function upsert<T extends WithId>(list: T[], item: T): T[] {
+function upsert<T extends WithId>(list: readonly T[], item: T): readonly T[] {
   const index = list.findIndex((existing) => existing.id === item.id);
   if (index === -1) return [...list, item];
   return list.map((existing, i) => (i === index ? item : existing));
 }
 
 /** Upsert that ignores an older copy (an event can arrive after the HTTP answer of a later change). */
-function upsertVersioned<T extends Versioned>(list: T[], item: T): T[] {
+function upsertVersioned<T extends Versioned>(list: readonly T[], item: T): readonly T[] {
   const existing = list.find((entry) => entry.id === item.id);
   if (existing && existing.updatedAt > item.updatedAt) return list;
   return upsert(list, item);
 }
 
-function remove<T extends WithId>(list: T[], id: string): T[] {
+function remove<T extends WithId>(list: readonly T[], id: string): readonly T[] {
   return list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list;
 }
 

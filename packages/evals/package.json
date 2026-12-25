@@ -9,11 +9,10 @@
     "test": "vp test run"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.5.2",
-    "@earendil-works/pi-ai": "1.5.2",
-    "@earendil-works/pi-durable": "1.5.2",
+    "@effect/sql-sqlite-node": "catalog:",
     "@vitask/coach": "workspace:*",
-    "@vitask/protocol": "workspace:*"
+    "@vitask/protocol": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

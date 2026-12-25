@@ -14,7 +14,6 @@ const selectBudget = (state: State) => state.server?.budget ?? null;
 const OUTCOME_TONE: Record<TurnLogEntry["outcome"], string> = {
   ok: "text-vitask-green",
   error: "text-vitask-coral",
-  aborted: "text-vitask-amber",
   length: "text-vitask-amber",
   budget_exhausted: "text-vitask-coral",
 };

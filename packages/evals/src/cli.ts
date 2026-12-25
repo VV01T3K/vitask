@@ -1,19 +1,20 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
+import { parseArgs, parseEnv } from "node:util";
+
+import { GROQ_MODELS, groq, isGroqModel, type GroqModel } from "@vitask/coach";
 
 import { DATASET } from "./dataset.ts";
+import { fauxCoach, fauxJudge } from "./faux.ts";
 import { JUDGE_MARKER } from "./judge.ts";
-import { fauxModels, groqModels } from "./models.ts";
 import { installRateLimitedFetch } from "./ratelimit.ts";
 import { comparisonTable, printSuite, writeReports } from "./report.ts";
-import { percentile, runSuite, type SuiteResult, type Target } from "./runner.ts";
+import { percentile, runSuite, type SuiteResult } from "./runner.ts";
 import type { EvalCase } from "./types.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PRODUCTION_MODEL = "openai/gpt-oss-120b";
-const MATRIX = [PRODUCTION_MODEL, "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
+const PRODUCTION_MODEL: GroqModel = "openai/gpt-oss-120b";
 
 const { values } = parseArgs({
   options: {
@@ -37,7 +38,7 @@ if (values.help) {
   console.log(`vitask coach evals
 
   --faux               scripted faux model, no key needed
-  --matrix             run ${MATRIX.join(", ")} and compare
+  --matrix             run ${GROQ_MODELS.join(", ")} and compare
   --model <id>         Groq model under test (repeatable; default ${PRODUCTION_MODEL})
   --judge <id|none>    judge model (default qwen/qwen3.8-27b, or ${PRODUCTION_MODEL} when testing qwen)
   --cases a,b          only these case ids      --category <name>  only this category
@@ -48,7 +49,7 @@ if (values.help) {
   process.exit(0);
 }
 
-function selectCases(): EvalCase[] {
+function selectCases(): [EvalCase, ...EvalCase[]] {
   let cases = [...DATASET];
   if (values.cases) {
     const ids = new Set(values.cases.split(","));
@@ -56,18 +57,16 @@ function selectCases(): EvalCase[] {
   }
   if (values.category) cases = cases.filter((c) => c.category === values.category);
   if (values.limit) cases = cases.slice(0, Number(values.limit));
-  if (cases.length === 0) throw new Error("no cases selected");
-  return cases;
+  const [first, ...rest] = cases;
+  if (!first) throw new Error("no cases selected");
+  return [first, ...rest];
 }
 
-/** The key comes from the environment, or from the Worker's local `.dev.vars`; it is never printed. */
-function loadGroqKey(): boolean {
-  if (process.env.GROQ_API_KEY) return true;
-  const file = resolve(HERE, "../../../apps/worker/.dev.vars");
-  if (!existsSync(file)) return false;
-  const match = /^GROQ_API_KEY\s*=\s*"?([^"\n]+)"?\s*$/m.exec(readFileSync(file, "utf8"));
-  if (match?.[1]) process.env.GROQ_API_KEY = match[1].trim();
-  return Boolean(process.env.GROQ_API_KEY);
+/** The key comes from the environment, or from the Worker's local `.env`; it is never printed. */
+function groqKey(): string | undefined {
+  if (process.env.GROQ_API_KEY) return process.env.GROQ_API_KEY;
+  const file = resolve(HERE, "../../../apps/worker/.env");
+  return existsSync(file) ? parseEnv(readFileSync(file, "utf8")).GROQ_API_KEY : undefined;
 }
 
 const progress =
@@ -86,56 +85,50 @@ async function main(): Promise<number> {
   const suites: SuiteResult[] = [];
 
   if (values.faux) {
-    const faux = fauxModels();
-    const target = { provider: faux.provider, model: faux.coachModel };
     suites.push(
       await runSuite(cases, {
-        models: faux.models,
-        target,
-        judge: { provider: faux.provider, model: faux.judgeModel },
-        // One shared script, so one case at a time.
-        concurrency: 1,
+        model: fauxCoach(),
+        judge: fauxJudge,
+        concurrency,
         budgetUsd,
         timeoutMs: 30_000,
-        onStart: (testCase) => faux.load(testCase),
         onResult: progress("faux"),
       }),
     );
   } else {
-    if (!loadGroqKey()) {
-      console.error("GROQ_API_KEY is not set (and apps/worker/.dev.vars has none).");
+    const apiKey = groqKey();
+    if (!apiKey) {
+      console.error("GROQ_API_KEY is not set (and apps/worker/.env has none).");
       return 2;
     }
     const limiter = installRateLimitedFetch({
       host: "api.groq.com",
       tagOf: (body) => (body.includes(JUDGE_MARKER) ? "judge" : undefined),
     });
-    const models = groqModels();
-    const ids = values.matrix ? MATRIX : (values.model ?? [PRODUCTION_MODEL]);
-    const judgeFor = (model: string): Target | null => {
-      if (values.judge === "none") return null;
-      if (values.judge) return { provider: "groq", model: values.judge };
-      return {
-        provider: "groq",
-        model: model.startsWith("qwen/") ? PRODUCTION_MODEL : "qwen/qwen3.8-27b",
-      };
+    const model = (name: string) => {
+      if (!isGroqModel(name))
+        throw new Error(`Unknown model ${name}: use ${GROQ_MODELS.join(", ")}`);
+      return groq({ model: name, apiKey });
     };
-    for (const id of ids) {
-      if (!models.getModel("groq", id)) throw new Error(`groq/${id} is not in pi-ai's catalog`);
-    }
+    const judgeFor = (name: string) => {
+      if (values.judge === "none") return null;
+      return model(
+        values.judge ?? (name.startsWith("qwen/") ? PRODUCTION_MODEL : "qwen/qwen3.8-27b"),
+      );
+    };
+    const targets = (values.matrix ? GROQ_MODELS : (values.model ?? [PRODUCTION_MODEL])).map(model);
     // One model at a time: a free-tier key has a small token budget per model, and in the matrix every model is
     // another one's judge, so running them side by side starves the shared buckets.
     const runs: SuiteResult[] = [];
-    for (const model of ids) {
+    for (const target of targets) {
       runs.push(
         await runSuite(cases, {
-          models,
-          target: { provider: "groq", model },
-          judge: judgeFor(model),
+          model: () => target,
+          judge: judgeFor(target.name),
           concurrency,
           budgetUsd,
           timeoutMs: 600_000,
-          onResult: progress(model),
+          onResult: progress(target.name),
         }),
       );
     }

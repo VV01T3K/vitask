@@ -2,15 +2,15 @@ import {
   CareTimer,
   CreateTaskBody,
   CreateTimerBody,
+  invalidInput,
   Session,
   Snapshot,
+  STRICT,
   Task,
   TurnLogResponse,
   UpdateTimerBody,
-  type CreateTimerBody as CreateTimerInput,
-  type UpdateTimerBody as UpdateTimerInput,
 } from "@vitask/protocol";
-import { z } from "zod";
+import * as Schema from "effect/Schema";
 
 import { toUiError, type http as httpFn } from "./api.ts";
 import type { Store } from "./store.ts";
@@ -25,16 +25,17 @@ export type ActionDeps = {
   notify: (error: UiError) => void;
 };
 
-/** A schema failure as the inline error the forms show. */
-function invalid(error: z.ZodError): UiError {
-  return {
-    code: "bad_request",
-    message: error.issues[0]?.message ?? "Invalid input",
-    issues: error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
-  };
+const decodeTask = Schema.decodeResult(CreateTaskBody, STRICT);
+const decodeTimer = Schema.decodeResult(CreateTimerBody, STRICT);
+const decodeTimerChange = Schema.decodeResult(UpdateTimerBody, STRICT);
+
+/** Input that does not match the contract, as the inline error the forms show. */
+function invalid(error: Schema.SchemaError): UiError {
+  const { issues, ...refusal } = invalidInput(error);
+  return { ...refusal, message: issues[0]?.message ?? refusal.message, issues };
 }
 
-const NoContent = z.undefined();
+const NoContent = Schema.Undefined;
 
 export type Actions = ReturnType<typeof createActions>;
 
@@ -87,10 +88,10 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       }
     },
 
-    addTask(input: z.input<typeof CreateTaskBody>): Promise<UiError | null> {
-      const parsed = CreateTaskBody.safeParse(input);
-      if (!parsed.success) return Promise.resolve(invalid(parsed.error));
-      const body = { ...parsed.data, id: parsed.data.id ?? `task_${newId()}` };
+    addTask(input: typeof CreateTaskBody.Encoded): Promise<UiError | null> {
+      const parsed = decodeTask(input);
+      if (parsed._tag === "Failure") return Promise.resolve(invalid(parsed.failure));
+      const body = { ...parsed.success, id: parsed.success.id ?? `task_${newId()}` };
       const at = now();
       const task: Task = {
         id: body.id,
@@ -146,11 +147,11 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
     },
 
     /** Not optimistic: the form stays open with the server's answer. */
-    async createTimer(input: CreateTimerInput): Promise<UiError | null> {
-      const parsed = CreateTimerBody.safeParse(input);
-      if (!parsed.success) return invalid(parsed.error);
+    async createTimer(input: typeof CreateTimerBody.Encoded): Promise<UiError | null> {
+      const parsed = decodeTimer(input);
+      if (parsed._tag === "Failure") return invalid(parsed.failure);
       try {
-        const { data } = await http("POST", "/api/timers", CareTimer, parsed.data);
+        const { data } = await http("POST", "/api/timers", CareTimer, parsed.success);
         // No op to drop: `op.commit` only folds the answer into the server state.
         dispatch({ type: "op.commit", opId: "", result: { timer: data } });
         return null;
@@ -159,12 +160,12 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       }
     },
 
-    updateTimer(timerId: string, input: UpdateTimerInput): Promise<UiError | null> {
-      const parsed = UpdateTimerBody.safeParse(input);
-      if (!parsed.success) return Promise.resolve(invalid(parsed.error));
+    updateTimer(timerId: string, input: typeof UpdateTimerBody.Encoded): Promise<UiError | null> {
+      const parsed = decodeTimerChange(input);
+      if (parsed._tag === "Failure") return Promise.resolve(invalid(parsed.failure));
       return optimistic(
-        { id: newId(), kind: "timer.patch", timerId, patch: parsed.data },
-        async () => (await http("PATCH", `/api/timers/${timerId}`, CareTimer, parsed.data)).data,
+        { id: newId(), kind: "timer.patch", timerId, patch: parsed.success },
+        async () => (await http("PATCH", `/api/timers/${timerId}`, CareTimer, parsed.success)).data,
         (timer) => ({ timer }),
       );
     },

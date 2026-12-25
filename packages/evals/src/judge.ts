@@ -1,4 +1,5 @@
-import type { AssistantMessage, Models } from "@earendil-works/pi-ai";
+import type { Model } from "@vitask/coach";
+import * as Effect from "effect/Effect";
 
 import type { CaseRun, EvalCase, JudgeVerdict } from "./types.ts";
 
@@ -74,36 +75,23 @@ export function parseVerdict(text: string): JudgeVerdict | undefined {
 
 export type JudgeResult = { verdict: JudgeVerdict; tokens: number; costUsd: number };
 
+/** Asks the judge, once more if its first reply holds no verdict; rejects when the judge cannot be reached. */
 export async function judge(
-  models: Models,
-  target: { provider: string; model: string },
+  model: Model["Service"],
   testCase: EvalCase,
   run: CaseRun,
 ): Promise<JudgeResult> {
-  const model = models.getModel(target.provider, target.model);
-  if (!model) throw new Error(`judge model ${target.provider}/${target.model} is not available`);
   const prompt = `Situation:\n${situationOf(testCase, run)}\n\nCase rubric: ${testCase.judge}\n\nThe coach's message:\n<<<\n${run.text}\n>>>`;
   let tokens = 0;
   let costUsd = 0;
   let last = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const message: AssistantMessage = await models.completeSimple(
-      model,
-      // The rubric is the system prompt; every judge model supports that role once pi-ai sends it as `system`.
-      {
-        systemPrompt: JUDGE_SYSTEM,
-        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-      },
-      {
-        maxTokens: 2000,
-        reasoning: model.reasoning ? "low" : undefined,
-        signal: AbortSignal.timeout(120_000),
-      },
+    const answer = await Effect.runPromise(
+      Effect.timeout(model.ask({ system: JUDGE_SYSTEM, prompt, maxTokens: 2000 }), 120_000),
     );
-    tokens += message.usage.input + message.usage.cacheRead + message.usage.output;
-    costUsd += Number.isFinite(message.usage.cost.total) ? message.usage.cost.total : 0;
-    last = message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-    if (message.stopReason === "error") last = `error: ${message.errorMessage ?? ""}`;
+    tokens += answer.inputTokens + answer.outputTokens;
+    costUsd += answer.costUsd ?? 0;
+    last = answer.text;
     const verdict = parseVerdict(last);
     if (verdict) return { verdict, tokens, costUsd };
   }

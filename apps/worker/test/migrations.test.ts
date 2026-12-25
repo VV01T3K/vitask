@@ -7,12 +7,12 @@ import { getMigrations } from "better-auth/db/migration";
 import { describe, expect, it } from "vite-plus/test";
 
 import { authOptions } from "../src/auth.ts";
-import { MIGRATIONS } from "../src/dev-migrations.ts";
+import { MIGRATIONS } from "../src/d1-migrations.ts";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
 
 describe("D1 migrations", () => {
-  it("the dev applier lists every migration file, in order", () => {
+  it("the Worker lists every migration file, in order", () => {
     const files = readdirSync(dir)
       .filter((name) => name.endsWith(".sql"))
       .sort();

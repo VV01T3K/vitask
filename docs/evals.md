@@ -1,8 +1,8 @@
 # Coach evals
 
-`packages/evals` tests the coach the way it runs in production: the real `CoachRuntime` (same prompts and durable
-tasks) on pi-durable's `MemoryStorage` and an in-memory `WorkspaceStore`, calling the real model. Only the storage
-differs from the Worker.
+`packages/evals` tests the coach the way it runs in production: the real `Coach` (same prompts, jobs and
+SQL) on an in-memory SQLite database, calling the real model. Only the host differs from the Worker: the alarm is a
+sleeping fiber.
 
 ## How a case runs
 
@@ -17,7 +17,7 @@ A case (`src/dataset.ts`) has:
 - **faux**: a scripted model answer for `--faux` mode.
 
 A case passes when every check passes and, if it has a rubric, the judge gives at least 4/5. A provider refusal (429
-after waiting, daily cap, aborted request) makes it an **error**, not a failure: errors measure the API key, not the
+after waiting, daily cap, no answer in time) makes it an **error**, not a failure: errors measure the API key, not the
 coach. The report gives both the pass rate and the **graded pass rate** (passed over passed plus failed).
 
 ## Categories
@@ -43,7 +43,7 @@ it never rescues a failed check. Judge tokens and cost are reported separately f
 
 ## Running
 
-`GROQ_API_KEY` comes from the environment or `apps/worker/.dev.vars`.
+`GROQ_API_KEY` comes from the environment or `apps/worker/.env`.
 
 ```bash
 vpr eval:faux                                   # scripted faux model, no key; runs in CI
@@ -66,9 +66,6 @@ is nearly spent, and retries 429s after the delay Groq asks for. The five cases 
 most of them the judge's. Request latency in the report is measured at `fetch` (send to end of body), so rate-limit
 waits are excluded; case wall time includes them.
 
-`qwen/qwen3.8-27b` rejects the `developer` role that pi-ai 1.5.2 uses for reasoning models' system prompts;
-`src/models.ts` turns it off for qwen only.
-
 ## Adding a case
 
 1. Add an object to `DATASET` in `packages/evals/src/dataset.ts` with a unique `id`, a `category` and a one-line
@@ -81,6 +78,6 @@ waits are excluded; case wall time includes them.
 
 ## Latest numbers
 
-None yet for this suite. The last real run (2026-11-17) scored the coach chat, which has been removed; its report is in
+None yet for this suite or for the coach on TanStack AI. The last real run (2026-11-17) scored the coach chat, which has been removed; its report is in
 git history at `813e9c6:packages/evals/reports/baseline.md`. To record a new baseline, run
 `vpr eval:matrix --name baseline` and commit the two files.

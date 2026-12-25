@@ -1,47 +1,46 @@
-import { z } from "zod";
+import * as Schema from "effect/Schema";
 
-import { ApiError, PROTOCOL_VERSION, Snapshot } from "./api.ts";
+import { PROTOCOL_VERSION, Snapshot } from "./api.ts";
 import { BudgetStatus, CareTimer, Hype, Id, Nudge, Session, Task, TurnLogEntry } from "./domain.ts";
+import { ApiError } from "./errors.ts";
+
+const message = <const Type extends string, const Fields extends Schema.Struct.Fields>(
+  type: Type,
+  fields: Fields,
+) => Schema.Struct({ type: Schema.Literal(type), ...fields });
 
 /**
  * Events change the client's copy of the snapshot. The server sends `hello` with a full snapshot on every connect
  * (and in answer to `resync`), then one event per change. Applying events in order keeps the copy equal to a fresh
  * snapshot; a client that falls behind (a reconnect) asks for a new snapshot instead of replaying.
  */
-export const ServerEvent = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("task.upserted"), task: Task }),
-  z.object({ type: z.literal("task.deleted"), id: Id }),
-  z.object({ type: z.literal("timer.upserted"), timer: CareTimer }),
-  z.object({ type: z.literal("timer.deleted"), id: Id }),
-  z.object({ type: z.literal("session.updated"), session: Session }),
-  z.object({ type: z.literal("nudge"), nudge: Nudge }),
-  z.object({ type: z.literal("hype"), hype: Hype }),
-  z.object({ type: z.literal("turn.logged"), turn: TurnLogEntry }),
-  z.object({ type: z.literal("budget.updated"), budget: BudgetStatus }),
-]);
-export type ServerEvent = z.infer<typeof ServerEvent>;
+const events = [
+  message("task.upserted", { task: Task }),
+  message("task.deleted", { id: Id }),
+  message("timer.upserted", { timer: CareTimer }),
+  message("timer.deleted", { id: Id }),
+  message("session.updated", { session: Session }),
+  message("nudge", { nudge: Nudge }),
+  message("hype", { hype: Hype }),
+  message("turn.logged", { turn: TurnLogEntry }),
+  message("budget.updated", { budget: BudgetStatus }),
+] as const;
 
-export const ServerMessage = z.union([
-  ServerEvent,
-  z.discriminatedUnion("type", [
-    z.object({
-      type: z.literal("hello"),
-      protocol: z.literal(PROTOCOL_VERSION),
-      snapshot: Snapshot,
-    }),
-    /** The server could not read a client message. */
-    z.object({ type: z.literal("error"), error: ApiError.shape.error }),
-    z.object({ type: z.literal("pong") }),
-  ]),
+export const ServerEvent = Schema.Union(events);
+export type ServerEvent = typeof ServerEvent.Type;
+
+export const ServerMessage = Schema.Union([
+  ...events,
+  message("hello", { protocol: Schema.Literal(PROTOCOL_VERSION), snapshot: Snapshot }),
+  /** The server could not read a client message. */
+  message("error", { error: ApiError.fields.error }),
+  message("pong", {}),
 ]);
-export type ServerMessage = z.infer<typeof ServerMessage>;
+export type ServerMessage = typeof ServerMessage.Type;
 
 /** The socket only carries changes to the client; the user's actions go over HTTP. */
-export const ClientMessage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("ping") }),
-  z.object({ type: z.literal("resync") }),
-]);
-export type ClientMessage = z.infer<typeof ClientMessage>;
+export const ClientMessage = Schema.Union([message("ping", {}), message("resync", {})]);
+export type ClientMessage = typeof ClientMessage.Type;
 
 /** WebSocket path; clients pass `?protocol=<PROTOCOL_VERSION>` and the server refuses other versions. */
 export const WS_PATH = "/api/ws";

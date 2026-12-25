@@ -12,7 +12,7 @@ import type {
 export type UiError = {
   code: ErrorCode | "network" | "invalid_response";
   message: string;
-  issues?: { path: string; message: string }[];
+  issues?: readonly { readonly path: string; readonly message: string }[];
 };
 
 /**
@@ -46,9 +46,9 @@ export type State = {
   server: Snapshot | null;
   /** Estimated server clock minus the local clock, for countdowns to server timestamps. */
   clockOffsetMs: number;
-  ops: Op[];
+  ops: readonly Op[];
   /** Newest first. */
-  turns: TurnLogEntry[];
+  turns: readonly TurnLogEntry[];
   turnsLoaded: boolean;
   /** Nudges that arrived while the page was open and wait for the user, by timer id. */
   firing: Record<string, Nudge>;
@@ -61,5 +61,5 @@ export type Action =
   | { type: "op.begin"; op: Op }
   | { type: "op.commit"; opId: string; result: OpResult }
   | { type: "op.rollback"; opId: string }
-  | { type: "turns.loaded"; turns: TurnLogEntry[] }
+  | { type: "turns.loaded"; turns: readonly TurnLogEntry[] }
   | { type: "nudge.dismiss"; timerId: string };

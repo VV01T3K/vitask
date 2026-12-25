@@ -1,5 +1,5 @@
 import { ApiError } from "@vitask/protocol";
-import type { z } from "zod";
+import * as Schema from "effect/Schema";
 
 import type { UiError } from "./types.ts";
 
@@ -16,15 +16,17 @@ export function toUiError(error: unknown): UiError {
   return { code: "network", message: "Could not reach the server." };
 }
 
+const decodeApiError = Schema.decodeUnknownResult(ApiError);
+
 export type HttpResult<T> = { data: T; serverDate: number | null };
 
 /** JSON over HTTP to the Worker; answers are validated, errors become `RequestFailed` with a `UiError`. */
-export async function http<S extends z.ZodType>(
+export async function http<T>(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
-  schema: S,
+  schema: Schema.ConstraintDecoder<T>,
   body?: unknown,
-): Promise<HttpResult<z.infer<S>>> {
+): Promise<HttpResult<T>> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -46,18 +48,18 @@ export async function http<S extends z.ZodType>(
     json = undefined;
   }
   if (!response.ok) {
-    const parsed = ApiError.safeParse(json);
+    const failure = decodeApiError(json);
     throw new RequestFailed(
-      parsed.success
-        ? parsed.data.error
+      failure._tag === "Success"
+        ? failure.success.error
         : { code: "internal", message: `The server answered ${response.status}.` },
     );
   }
-  const parsed = schema.safeParse(json);
-  if (!parsed.success)
+  const answer = Schema.decodeUnknownResult(schema)(json);
+  if (answer._tag === "Failure")
     throw new RequestFailed({
       code: "invalid_response",
       message: "The server sent something this page does not understand. Reload to update.",
     });
-  return { data: parsed.data, serverDate: Number.isNaN(serverDate) ? null : serverDate };
+  return { data: answer.success, serverDate: Number.isNaN(serverDate) ? null : serverDate };
 }

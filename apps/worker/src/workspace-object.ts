@@ -1,117 +1,77 @@
-import type { Wake } from "@earendil-works/pi-durable";
-import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
-import { DurableObjectSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
-import { CoachRuntime } from "@vitask/coach";
-import { ClientMessage, PROTOCOL_VERSION, type ServerMessage } from "@vitask/protocol";
+import * as SqliteClient from "@effect/sql-sqlite-do/SqliteClient";
+import { Alarm, Coach, Events, layerModel, Settings } from "@vitask/coach";
+import {
+  ClientMessage,
+  invalidInput,
+  PROTOCOL_VERSION,
+  STRICT,
+  type ServerMessage,
+} from "@vitask/protocol";
 import { DurableObject } from "cloudflare:workers";
+import * as Effect from "effect/Effect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Schema from "effect/Schema";
 
-import { configFromEnv, modelsFromEnv, type Env } from "./env.ts";
-import { apiError, errorBody } from "./http.ts";
-import { migrate } from "./migrations.ts";
-import { routeApi } from "./router.ts";
-import { SqliteWorkspaceStore } from "./sqlite-store.ts";
+import { layerApi } from "./api.ts";
+import { coaching, type Env } from "./env.ts";
+import { apiError } from "./http.ts";
 
-/** How soon a crashed or evicted object is woken again while work is running. */
-const HEARTBEAT_MS = 60_000;
-const KEEP_OPEN_MS = 30_000;
+const decodeMessage = Schema.decodeUnknownResult(Schema.fromJsonString(ClientMessage), STRICT);
+const text = (message: ServerMessage) => JSON.stringify(message);
 
 /**
- * One user's workspace: tasks, timers, sessions and the coach's durable state in one SQLite database. The Harness
- * lifecycle follows the pi-durable README's Durable Object example: open inside `blockConcurrencyWhile` (no model
- * calls there), `onWake` keeps the alarm armed, `alarm()` resumes.
+ * One user's agent: a `Coach` on this object's own SQLite database, with the object's alarm as its clock and the open
+ * WebSockets as its audience. Everything durable is in the database, so the object can be evicted at any moment.
  */
 export class WorkspaceObject extends DurableObject<Env> {
-  #runtime: CoachRuntime | undefined;
+  readonly #runtime: ManagedRuntime.ManagedRuntime<Coach, unknown>;
+  readonly #api: (request: Request) => Promise<Response>;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    void ctx.blockConcurrencyWhile(async () => {
-      // A fallback before anything can throw: an object whose open or recovery fails is started again.
-      const fallback = Date.now() + HEARTBEAT_MS;
-      const current = await ctx.storage.getAlarm();
-      if (current === null || current > fallback) await ctx.storage.setAlarm(fallback);
-
-      const database = new DurableObjectSqliteDatabase(ctx.storage);
-      await migrate(database);
-      const config = configFromEnv(env);
-      const runtime = await CoachRuntime.open({
-        storage: await SqliteStorage.open(database, { prefix: "pi_" }),
-        store: new SqliteWorkspaceStore(database),
-        models: await modelsFromEnv(env, config),
-        config,
-        publish: (event) => this.#broadcast(event),
-        // A failed alarm write resets the object; it arms again when it next starts.
-        onWake: (wake) => void this.#arm(wake).catch(() => ctx.abort("Alarm write failed")),
-        beforeWork: () => this.#armHeartbeat(),
-        onReport: (report) => console.warn("pi-durable report", report.kind, String(report.error)),
-      });
-      this.#runtime = runtime;
-      // A storage failure closes the Harness for good; reset the object so the next event reopens it.
-      void runtime.harness.closed.then((end) => {
-        if (end.kind === "failed") ctx.abort("Harness failed");
-      });
-      await this.#arm(runtime.wake());
-      runtime.resume();
-    });
-  }
-
-  get #coach(): CoachRuntime {
-    if (!this.#runtime) throw new Error("Workspace is not open");
-    return this.#runtime;
-  }
-
-  /** A recovery heartbeat while work runs, never later than the earliest sleep. */
-  async #arm(wake: Wake): Promise<void> {
-    const heartbeat = wake.active ? Date.now() + HEARTBEAT_MS : undefined;
-    const at =
-      heartbeat === undefined || wake.at === undefined
-        ? (heartbeat ?? wake.at)
-        : Math.min(heartbeat, wake.at);
-    if (at === undefined) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(at);
-  }
-
-  /**
-   * Keeps the current event open while the Harness has runnable work, for at most `KEEP_OPEN_MS`. celld lets a Durable
-   * Object's background work outlive its event only while I/O stays pending; pi-durable's scheduler has gaps
-   * between steps, and the next storage call then waited for the next event (the 60 s heartbeat), stalling a due
-   * sleep. Cloudflare keeps the object running anyway, so this costs nothing there.
-   */
-  #keepOpen(): void {
-    const deadline = Date.now() + KEEP_OPEN_MS;
-    this.ctx.waitUntil(
-      (async () => {
-        let quietChecks = 0;
-        while (Date.now() < deadline && quietChecks < 2) {
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          quietChecks = this.#runtime?.wake().active ? 0 : quietChecks + 1;
-        }
-      })(),
+    const { storage } = ctx;
+    const host = Layer.mergeAll(
+      SqliteClient.layer({ db: storage.sql, storage }),
+      Layer.succeed(Alarm, {
+        set: (at) =>
+          Effect.promise(() => (at === null ? storage.deleteAlarm() : storage.setAlarm(at))),
+      }),
+      Layer.succeed(Events, { publish: (event) => Effect.sync(() => this.#broadcast(event)) }),
+      Layer.unwrap(
+        Effect.map(coaching(env), ({ settings, model }) =>
+          Layer.merge(Layer.succeed(Settings, settings), layerModel(model)),
+        ),
+      ),
     );
+    const coach = Coach.layer.pipe(Layer.provide(host));
+    this.#runtime = ManagedRuntime.make(coach);
+    // One memo map, so the API and the alarm share one coach.
+    this.#api = HttpRouter.toWebHandler(layerApi.pipe(Layer.provide(coach)), {
+      memoMap: this.#runtime.memoMap,
+      disableLogger: true,
+    }).handler;
+
+    // Answers the clients' keep-alive without waking a hibernating object.
+    ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair(
+        JSON.stringify({ type: "ping" } satisfies ClientMessage),
+        text({ type: "pong" }),
+      ),
+    );
+    // Nothing is delivered until the workspace is open; if it cannot open, the next event starts a new object.
+    void ctx.blockConcurrencyWhile(() => this.#runtime.context());
   }
 
-  /** Armed before calls that can start work; `onWake` follows once the commit lands. Early alarms are harmless. */
-  async #armHeartbeat(): Promise<void> {
-    const heartbeat = Date.now() + HEARTBEAT_MS;
-    const current = await this.ctx.storage.getAlarm();
-    if (current === null || current > heartbeat) await this.ctx.storage.setAlarm(heartbeat);
+  override alarm(): Promise<void> {
+    return this.#runtime.runPromise(Effect.flatMap(Coach, (coach) => coach.wake));
   }
 
-  override async alarm(): Promise<void> {
-    this.#keepOpen();
-    await this.#arm({ ...this.#coach.wake(), active: true });
-    this.#coach.resume();
-  }
-
-  override async fetch(request: Request): Promise<Response> {
-    this.#keepOpen();
-    if (request.headers.get("Upgrade")?.toLowerCase() === "websocket")
-      return this.#acceptSocket(request);
-    const response = await routeApi(this.#coach, request);
-    // Arm inside the event as well as from onWake: an alarm set before the response boundary is durable when the
-    // response is sent, while one set later from a microtask was lost by a celld crash in testing.
-    await this.#arm(this.#coach.wake());
-    return response;
+  override fetch(request: Request): Promise<Response> {
+    return request.headers.get("Upgrade")?.toLowerCase() === "websocket"
+      ? this.#acceptSocket(request)
+      : this.#api(request);
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -125,57 +85,40 @@ export class WorkspaceObject extends DurableObject<Env> {
         `Unsupported protocol; this server speaks ${PROTOCOL_VERSION}`,
       );
     }
-    const pair = new WebSocketPair();
-    const [client, server] = [pair[0], pair[1]];
+    const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    this.#send(server, {
-      type: "hello",
-      protocol: PROTOCOL_VERSION,
-      snapshot: await this.#coach.snapshot(),
-    });
+    server.send(await this.#hello());
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  #send(socket: WebSocket, message: ServerMessage): void {
-    try {
-      socket.send(JSON.stringify(message));
-    } catch {
-      // The socket closed between the list and the send; its close handler cleans up.
-    }
+  #hello(): Promise<string> {
+    return this.#runtime.runPromise(
+      Effect.map(
+        Effect.flatMap(Coach, (coach) => coach.snapshot),
+        (snapshot) => text({ type: "hello", protocol: PROTOCOL_VERSION, snapshot }),
+      ),
+    );
   }
 
   #broadcast(message: ServerMessage): void {
-    const payload = JSON.stringify(message);
+    const payload = text(message);
     for (const socket of this.ctx.getWebSockets()) {
-      try {
-        socket.send(payload);
-      } catch {
-        // As in #send.
-      }
+      // A socket that is closing stays in the list until its close handler ran, and `send` on it throws.
+      if (socket.readyState === WebSocket.OPEN) socket.send(payload);
     }
   }
 
   override async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
-    } catch {
-      parsed = undefined;
-    }
-    const result = ClientMessage.safeParse(parsed);
-    if (!result.success) {
-      this.#send(socket, { type: "error", error: errorBody(result.error).body.error });
+    const message = decodeMessage(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
+    if (message._tag === "Failure") {
+      socket.send(text({ type: "error", error: invalidInput(message.failure) }));
       return;
     }
-    switch (result.data.type) {
+    switch (message.success.type) {
       case "ping":
-        return this.#send(socket, { type: "pong" });
+        return socket.send(text({ type: "pong" }));
       case "resync":
-        return this.#send(socket, {
-          type: "hello",
-          protocol: PROTOCOL_VERSION,
-          snapshot: await this.#coach.snapshot(),
-        });
+        return socket.send(await this.#hello());
     }
   }
 
