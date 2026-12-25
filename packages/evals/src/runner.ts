@@ -1,4 +1,5 @@
 import type { Models } from "@earendil-works/pi-ai";
+import { redactAccount } from "@vitask/coach";
 
 import { runCase } from "./harness.ts";
 import { judge } from "./judge.ts";
@@ -109,17 +110,14 @@ export function summarize(results: readonly CaseResult[]): Summary {
 
 const INFRA = /\b429\b|rate limit|timed out|aborted/i;
 
-/** Provider error bodies name the account (`org_...`); reports are committed, so they never keep it. */
-const ACCOUNT_ID = /\borg_[A-Za-z0-9]+/g;
-const scrub = (text: string) => text.replace(ACCOUNT_ID, "org_[redacted]");
-
+/** Reports are committed, and the judge's errors do not pass through the coach, so everything is redacted here. */
 async function evaluate(testCase: EvalCase, options: SuiteOptions): Promise<CaseResult> {
   const result = await grade(testCase, options);
   return {
     ...result,
-    error: result.error === null ? null : scrub(result.error),
-    failures: result.failures.map(scrub),
-    transcript: result.transcript.map(scrub),
+    error: result.error === null ? null : redactAccount(result.error),
+    failures: result.failures.map(redactAccount),
+    transcript: result.transcript.map(redactAccount),
   };
 }
 

@@ -3,8 +3,12 @@ import type { TextSource, Trigger, TurnLogEntry, TurnOutcome } from "@vitask/pro
 
 import { budgetExhausted, budgetStatus } from "./budget.ts";
 import type { CoachDeps } from "./deps.ts";
+import { redactAccount } from "./errors.ts";
 
 const MAX_ERROR_LENGTH = 500;
+
+/** Redacts first, so the cut cannot leave part of an id. */
+const loggedError = (text: string) => redactAccount(text).slice(0, MAX_ERROR_LENGTH);
 
 function outcomeOf(message: AssistantMessage): TurnOutcome {
   switch (message.stopReason) {
@@ -41,7 +45,7 @@ export function turnFromMessage(
     latencyMs: message.durationMs === undefined ? null : Math.round(message.durationMs),
     toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])),
     outcome: outcomeOf(message),
-    error: message.errorMessage?.slice(0, MAX_ERROR_LENGTH) ?? null,
+    error: message.errorMessage === undefined ? null : loggedError(message.errorMessage),
   };
 }
 
@@ -145,7 +149,7 @@ export async function generateOneShot(
       latencyMs: null,
       toolCalls: [],
       outcome: "error",
-      error: String(error).slice(0, MAX_ERROR_LENGTH),
+      error: loggedError(String(error)),
     });
     return fallback;
   }
