@@ -106,6 +106,19 @@ export const MIGRATIONS: readonly { version: number; statements: readonly string
       `CREATE INDEX chat_events_at ON chat_events (at)`,
     ],
   },
+  {
+    // The coach chat is gone, with its memory, approvals and focus plans. Its logged model requests stay.
+    version: 2,
+    statements: [
+      `DROP TABLE memory_facts`,
+      `DROP TABLE approvals`,
+      `DROP TABLE plans`,
+      `DROP TABLE chat_events`,
+      `ALTER TABLE sessions DROP COLUMN handoff_at`,
+      `ALTER TABLE turn_log DROP COLUMN conversation_id`,
+      `ALTER TABLE turn_log DROP COLUMN tool_calls_json`,
+    ],
+  },
 ];
 
 export async function migrate(database: SqliteDatabase): Promise<number> {

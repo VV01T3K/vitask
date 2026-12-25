@@ -1,17 +1,12 @@
 import { z } from "zod";
 
 import {
-  Approval,
   BudgetStatus,
   CareTimer,
-  CoachEntry,
-  CoachLive,
-  FocusPlan,
   HexColor,
   Hype,
   Id,
   LIMITS,
-  MemoryFact,
   Nudge,
   Session,
   Task,
@@ -20,7 +15,7 @@ import {
 } from "./domain.ts";
 
 /** Bumped on any breaking change to the HTTP API or the WebSocket messages. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 const title = z.string().trim().min(1).max(LIMITS.taskTitle);
 const minutes = z.number().int().min(1).max(LIMITS.estimateMinutes);
@@ -89,19 +84,6 @@ export const UpdateTimerBody = z
   .refine((body) => Object.keys(body).length > 0, "Nothing to update");
 export type UpdateTimerBody = z.infer<typeof UpdateTimerBody>;
 
-export const ChatBody = z.strictObject({
-  text: z.string().trim().min(1).max(LIMITS.chatText),
-  /** Client-generated; a retry with the same id is answered once. */
-  requestId: z.string().min(8).max(64),
-});
-export type ChatBody = z.infer<typeof ChatBody>;
-
-export const ApprovalDecision = z.enum(["approve", "reject"]);
-export type ApprovalDecision = z.infer<typeof ApprovalDecision>;
-
-export const DecideApprovalBody = z.strictObject({ decision: ApprovalDecision });
-export type DecideApprovalBody = z.infer<typeof DecideApprovalBody>;
-
 export const TurnLogQuery = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
@@ -114,21 +96,9 @@ export const Snapshot = z.object({
   /** Nudges of the current or most recent session, newest last. */
   nudges: z.array(Nudge),
   hypes: z.array(Hype),
-  /** Pending approvals and the most recent decided ones. */
-  approvals: z.array(Approval),
-  memory: z.array(MemoryFact),
-  plan: FocusPlan.nullable(),
-  coach: z.object({
-    model: z.string(),
-    entries: z.array(CoachEntry),
-    live: CoachLive,
-  }),
   budget: BudgetStatus,
 });
 export type Snapshot = z.infer<typeof Snapshot>;
-
-export const ChatAccepted = z.object({ submissionId: z.number().int(), requestId: z.string() });
-export type ChatAccepted = z.infer<typeof ChatAccepted>;
 
 export const TurnLogResponse = z.object({ turns: z.array(TurnLogEntry) });
 
@@ -138,8 +108,6 @@ export const ErrorCode = z.enum([
   "forbidden_origin",
   "not_found",
   "conflict",
-  "rate_limited",
-  "budget_exhausted",
   "no_active_session",
   "limit_reached",
   "internal",
@@ -151,8 +119,6 @@ export const ApiError = z.object({
   error: z.object({
     code: ErrorCode,
     message: z.string(),
-    /** Set with `rate_limited` and `budget_exhausted`: when trying again can succeed. */
-    retryAfterMs: z.number().int().nonnegative().optional(),
     issues: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
   }),
 });

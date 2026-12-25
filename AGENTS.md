@@ -9,7 +9,7 @@ on celld), `packages/protocol` (zod contract: domain, HTTP API, WebSocket messag
 on pi-durable). The web app builds into `apps/worker/public/`, which the Worker serves as static assets.
 
 Docs: `README.md` (overview), `docs/architecture.md` (request flow, object lifecycle, data model, WebSocket
-protocol, approval flow, celld workarounds, decisions), `docs/deploy.md` (Docker Compose, celld fleet, single VPS, Cloudflare),
+protocol, durable tasks, celld workarounds, decisions), `docs/deploy.md` (Docker Compose, celld fleet, single VPS, Cloudflare),
 `docs/evals.md` (eval harness, judge, adding a case, latest numbers). Keep them in step with the code.
 
 Setup: copy `apps/worker/.dev.vars.example` to `apps/worker/.dev.vars` and set `GROQ_API_KEY` (keep
@@ -79,22 +79,21 @@ E2E_BASE_URL=https://localhost:8443 vpr --filter @vitask/web test:e2e   # agains
 
 - Coach evals (`packages/evals`): the real coach on pi-durable `MemoryStorage` against a golden dataset, with
   deterministic checks and an LLM judge for text quality. Reports go to `packages/evals/reports/` (git-ignored except
-  `baseline.*`). Real runs read `GROQ_API_KEY` from the env or `apps/worker/.dev.vars`; the free Groq tier allows
-  8k tokens per minute and a daily token cap per model, so a full run takes 15 to 20 minutes, costs about 4 cents,
-  and one model fits about one run per day (quota refusals are reported as errors, not failures). `eval:faux` needs
-  no key and runs in CI.
+  `baseline.*`). Real runs read `GROQ_API_KEY` from the env or `apps/worker/.dev.vars`; five short cases use several
+  thousand tokens of the free Groq tier's 200k a day (quota refusals are reported as errors, not failures).
+  `eval:faux` needs no key and runs in CI.
 
 ```bash
 vpr eval:faux                                   # scripted faux model, no key
 vpr eval                                        # production model (openai/gpt-oss-120b)
 vpr eval:matrix                                 # gpt-oss-120b, gpt-oss-20b, qwen3.8-27b side by side
-vpr eval --cases add-simple,inject-title        # also --category, --limit, --model, --judge, --budget,
+vpr eval --cases hype-injected,wrapup-grounded  # also --category, --limit, --model, --judge, --budget,
                                                 # --concurrency, --min-pass-rate, --name, --out (see --help)
 ```
 
 - CI (`.github/workflows/ci.yml`): check, unit tests, build and `eval:faux` on every push and PR; with the
   `GROQ_API_KEY` secret also the Worker integration test and the web e2e on celld 0.6.3. Real-model evals
-  never run in CI (Groq's free tier allows 200k tokens a day; the full suite uses most of it): run them locally.
+  never run in CI, to save Groq's free daily quota: run them locally.
 
 <!-- intent-skills:start -->
 

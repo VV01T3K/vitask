@@ -30,7 +30,6 @@ export function createClient(): Client {
   const actions = createActions({
     store,
     http,
-    socket,
     now: Date.now,
     newId: () => crypto.randomUUID(),
     notify: (error) => toast.error(describeError(error)),

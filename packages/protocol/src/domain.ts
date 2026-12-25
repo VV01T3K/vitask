@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** Limits shared by the API, the coach tools and the store. */
+/** Limits shared by the API and the store. */
 export const LIMITS = {
   taskTitle: 200,
   taskNotes: 2_000,
@@ -12,11 +12,6 @@ export const LIMITS = {
   timerInstructions: 1_000,
   timersTotal: 20,
   timerIntervalSeconds: { min: 1, max: 24 * 60 * 60 },
-  memoryFact: 280,
-  memoryFacts: 30,
-  chatText: 4_000,
-  planBlocks: 12,
-  pendingApprovals: 5,
 } as const;
 
 export const Id = z.string().min(1).max(64);
@@ -29,7 +24,7 @@ export const Task = z.object({
   title: z.string().min(1).max(LIMITS.taskTitle),
   notes: z.string().max(LIMITS.taskNotes),
   status: TaskStatus,
-  /** A step of another task, created by `break_down_task` or by the user. */
+  /** A step of another task, one level deep. */
   parentId: Id.nullable(),
   estimateMinutes: z.number().int().min(1).max(LIMITS.estimateMinutes).nullable(),
   order: z.number(),
@@ -123,64 +118,7 @@ export const Hype = z.object({
 });
 export type Hype = z.infer<typeof Hype>;
 
-export const MemoryFact = z.object({
-  id: Id,
-  text: z.string().min(1).max(LIMITS.memoryFact),
-  createdAt: Timestamp,
-});
-export type MemoryFact = z.infer<typeof MemoryFact>;
-
-export const PlanBlock = z.object({
-  taskId: Id,
-  title: z.string(),
-  minutes: z.number().int().min(1).max(LIMITS.estimateMinutes),
-  note: z.string().max(200).nullable(),
-});
-export const FocusPlan = z.object({
-  id: Id,
-  blocks: z.array(PlanBlock),
-  createdAt: Timestamp,
-});
-export type FocusPlan = z.infer<typeof FocusPlan>;
-
-export const MUTATING_TOOLS = [
-  "add_task",
-  "update_task",
-  "complete_task",
-  "delete_task",
-  "break_down_task",
-  "plan_focus_blocks",
-  "set_timer",
-] as const;
-export const MutatingTool = z.enum(MUTATING_TOOLS);
-export type MutatingTool = z.infer<typeof MutatingTool>;
-
-export const ApprovalStatus = z.enum([
-  "pending",
-  "approved",
-  "rejected",
-  "expired",
-  "applied",
-  "failed",
-]);
-export type ApprovalStatus = z.infer<typeof ApprovalStatus>;
-
-export const Approval = z.object({
-  id: Id,
-  tool: MutatingTool,
-  /** The exact arguments the coach called the tool with; an approval binds to them. */
-  args: z.record(z.string(), z.unknown()),
-  /** Human-readable description of what will change. */
-  summary: z.string(),
-  status: ApprovalStatus,
-  createdAt: Timestamp,
-  expiresAt: Timestamp,
-  decidedAt: Timestamp.nullable(),
-  /** What applying it did, or why it failed. */
-  result: z.string().nullable(),
-});
-export type Approval = z.infer<typeof Approval>;
-
+/** What a model request was for. `chat` only appears on rows logged before the coach chat was removed. */
 export const Trigger = z.enum(["chat", "hype", "nudge", "wrapup"]);
 export type Trigger = z.infer<typeof Trigger>;
 
@@ -192,7 +130,7 @@ export const TurnLogEntry = z.object({
   id: Id,
   at: Timestamp,
   trigger: Trigger,
-  conversationId: z.string().nullable(),
+  /** The durable task the text was written for. */
   runId: z.string().nullable(),
   provider: z.string(),
   model: z.string(),
@@ -201,51 +139,13 @@ export const TurnLogEntry = z.object({
   cacheReadTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative().nullable(),
   latencyMs: z.number().int().nonnegative().nullable(),
-  toolCalls: z.array(z.string()),
   outcome: TurnOutcome,
   error: z.string().nullable(),
 });
 export type TurnLogEntry = z.infer<typeof TurnLogEntry>;
 
-/** A transcript item of the coach conversation, simplified for display. */
-export const CoachEntry = z.object({
-  /** pi-durable entry id; increases monotonically. */
-  id: z.number().int(),
-  role: z.enum(["user", "assistant", "tool", "notice"]),
-  /** When the message was created, if the entry carries a message. */
-  at: Timestamp.nullable(),
-  text: z.string(),
-  toolCalls: z.array(z.object({ id: z.string(), name: z.string(), args: z.unknown() })),
-  toolName: z.string().nullable(),
-  /** For `tool` entries: the call this result answers. */
-  toolCallId: z.string().nullable(),
-  /** For `tool` entries of a gated (mutating) tool: the approval the call went through. */
-  approvalId: z.string().nullable(),
-  isError: z.boolean(),
-});
-export type CoachEntry = z.infer<typeof CoachEntry>;
-
-export const CoachToolActivity = z.object({
-  callId: z.string(),
-  name: z.string(),
-  status: z.enum(["pending", "running", "done"]),
-  approvalId: z.string().nullable(),
-});
-
-/** What the coach is doing right now. */
-export const CoachLive = z.object({
-  busy: z.boolean(),
-  /** The streamed answer so far; replaced, not appended, on each update. */
-  partialText: z.string(),
-  tools: z.array(CoachToolActivity),
-  /** Why the last run ended without an answer, until the next run starts. */
-  failure: z.string().nullable(),
-});
-export type CoachLive = z.infer<typeof CoachLive>;
-
 export const BudgetStatus = z.object({
   dailyTokenLimit: z.number().int().nonnegative(),
   tokensUsedToday: z.number().int().nonnegative(),
-  chatPerMinute: z.number().int().nonnegative(),
 });
 export type BudgetStatus = z.infer<typeof BudgetStatus>;

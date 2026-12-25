@@ -144,7 +144,7 @@ Recommended celld settings for this app:
 
 - `CELLD_IDLE_EVICT_S=300`. Without it, an idle workspace stays in memory until memory pressure, and a two-node
   fleet balances only the cells that hibernate on their own. Evicting after 5 idle minutes is safe here: open
-  WebSockets are hibernatable and stay connected, and timers and approval expiries wake the object through its
+  WebSockets are hibernatable and stay connected, and timers wake the object through its
   alarm. Do not go much lower: while the coach works, the object keeps its event open for up to 30 s and re-arms a
   60 s heartbeat.
 - `CELLD_LTX_RETENTION_SECS=86400`. Without it, celld never deletes old epoch prefixes, so each activation adds

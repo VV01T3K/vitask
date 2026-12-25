@@ -3,12 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { initialState, reduce } from "../src/state/reducer.ts";
 import type { Action, State } from "../src/state/types.ts";
 import { viewTasks, viewTimers } from "../src/state/view.ts";
-import { approval, entry, nudge, session, snapshot, task, timer, turn } from "./fixtures.ts";
+import { nudge, session, snapshot, task, timer, turn } from "./fixtures.ts";
 
 const run = (state: State, ...actions: Action[]) => actions.reduce(reduce, state);
 const hello = (snap = snapshot()): Action => ({
   type: "message",
-  message: { type: "hello", protocol: 1, snapshot: snap },
+  message: { type: "hello", protocol: 2, snapshot: snap },
 });
 const event = (message: Extract<Action, { type: "message" }>["message"]): Action => ({
   type: "message",
@@ -37,10 +37,12 @@ describe("snapshot", () => {
     expect(state).toBe(initialState);
   });
 
-  it("ack, error and pong leave the state alone", () => {
+  it("error and pong leave the state alone", () => {
     const state = ready();
     expect(reduce(state, event({ type: "pong" }))).toBe(state);
-    expect(reduce(state, event({ type: "ack", requestId: "r", result: null }))).toBe(state);
+    expect(
+      reduce(state, event({ type: "error", error: { code: "bad_request", message: "?" } })),
+    ).toBe(state);
   });
 });
 
@@ -129,51 +131,9 @@ describe("events", () => {
     ]);
   });
 
-  it("approval.upserted inserts, updates and clears the pending decision once settled", () => {
-    let state = run(ready(), event({ type: "approval.upserted", approval: approval() }));
-    state = run(state, { type: "decision.begin", approvalId: "a1", decision: "approve" });
-    expect(state.decisions.a1).toEqual({ decision: "approve", error: null });
-    state = run(
-      state,
-      event({ type: "approval.upserted", approval: approval({ status: "approved" }) }),
-    );
-    expect(state.server?.approvals).toHaveLength(1);
-    expect(state.server?.approvals[0]?.status).toBe("approved");
-    expect(state.decisions).toEqual({});
-  });
-
-  it("memory.updated, plan.updated and budget.updated replace their part", () => {
-    const memory = [{ id: "m1", text: "Likes short breaks", createdAt: 1 }];
-    const plan = {
-      id: "p1",
-      blocks: [{ taskId: "t1", title: "Write report", minutes: 25, note: null }],
-      createdAt: 1,
-    };
-    const budget = { dailyTokenLimit: 100, tokensUsedToday: 50, chatPerMinute: 10 };
-    const state = run(
-      ready(),
-      event({ type: "memory.updated", memory }),
-      event({ type: "plan.updated", plan }),
-      event({ type: "budget.updated", budget }),
-    );
-    expect(state.server?.memory).toEqual(memory);
-    expect(state.server?.plan).toEqual(plan);
-    expect(state.server?.budget).toEqual(budget);
-  });
-
-  it("coach.entry appends once, in order", () => {
-    const state = run(
-      ready(),
-      event({ type: "coach.entry", entry: entry({ id: 1 }) }),
-      event({ type: "coach.entry", entry: entry({ id: 2, role: "assistant", text: "Hello" }) }),
-      event({ type: "coach.entry", entry: entry({ id: 2, role: "assistant", text: "dup" }) }),
-    );
-    expect(state.server?.coach.entries.map((e) => e.text)).toEqual(["hi", "Hello"]);
-  });
-
-  it("coach.live replaces the live state", () => {
-    const live = { busy: true, partialText: "Thinking about", tools: [], failure: null };
-    expect(run(ready(), event({ type: "coach.live", live })).server?.coach.live).toEqual(live);
+  it("budget.updated replaces the budget", () => {
+    const budget = { dailyTokenLimit: 100, tokensUsedToday: 50 };
+    expect(run(ready(), event({ type: "budget.updated", budget })).server?.budget).toEqual(budget);
   });
 
   it("turn.logged prepends once, also before the turns were loaded", () => {
@@ -246,76 +206,7 @@ describe("optimistic ops", () => {
   });
 });
 
-describe("chats", () => {
-  it("a chat is sending, then queued, then gone when its user entry arrives", () => {
-    let state = run(
-      ready(
-        snapshot({ coach: { ...snapshot().coach, entries: [entry({ id: 4, text: "hello" })] } }),
-      ),
-      {
-        type: "chat.begin",
-        requestId: "r1",
-        text: "hello",
-      },
-    );
-    expect(state.chats[0]).toMatchObject({ status: "sending", afterEntryId: 4 });
-    state = run(state, { type: "chat.accepted", requestId: "r1" });
-    expect(state.chats[0]?.status).toBe("accepted");
-    // An older entry with the same text does not count.
-    state = run(
-      state,
-      event({ type: "coach.entry", entry: entry({ id: 5, role: "assistant", text: "hello" }) }),
-    );
-    expect(state.chats).toHaveLength(1);
-    state = run(state, event({ type: "coach.entry", entry: entry({ id: 6, text: "hello" }) }));
-    expect(state.chats).toEqual([]);
-  });
-
-  it("a resync that already contains the message clears it", () => {
-    let state = run(ready(), { type: "chat.begin", requestId: "r1", text: "plan my day" });
-    state = run(
-      state,
-      hello(
-        snapshot({
-          coach: { ...snapshot().coach, entries: [entry({ id: 1, text: "plan my day" })] },
-        }),
-      ),
-    );
-    expect(state.chats).toEqual([]);
-  });
-
-  it("a refused chat keeps its error until dismissed", () => {
-    const error = { code: "rate_limited" as const, message: "slow down", retryAfterMs: 5_000 };
-    let state = run(
-      ready(),
-      { type: "chat.begin", requestId: "r1", text: "x" },
-      { type: "chat.failed", requestId: "r1", error },
-    );
-    expect(state.chats[0]).toMatchObject({ status: "failed", error });
-    state = run(state, hello());
-    expect(state.chats).toHaveLength(1);
-    expect(run(state, { type: "chat.dismiss", requestId: "r1" }).chats).toEqual([]);
-  });
-});
-
-describe("decisions and connection", () => {
-  it("a failed decision keeps its error; a resync drops settled ones", () => {
-    let state = run(ready(snapshot({ approvals: [approval()] })), {
-      type: "decision.begin",
-      approvalId: "a1",
-      decision: "reject",
-    });
-    state = run(state, {
-      type: "decision.failed",
-      approvalId: "a1",
-      error: { code: "network", message: "lost" },
-    });
-    expect(state.decisions.a1?.error?.code).toBe("network");
-    state = run(state, { type: "decision.begin", approvalId: "a1", decision: "approve" });
-    state = run(state, hello(snapshot({ approvals: [approval({ status: "expired" })] })));
-    expect(state.decisions).toEqual({});
-  });
-
+describe("connection", () => {
   it("tracks the connection state", () => {
     const state = run(initialState, {
       type: "connection",

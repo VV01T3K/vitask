@@ -152,52 +152,42 @@ try {
     await page.getByRole("button", { name: /Wrap up session/ }).waitFor();
   });
 
-  const title = "Stretch for five minutes";
-  let card;
-  await step("the coach proposes a change and waits for approval", async () => {
-    const composer = page.getByRole("textbox", { name: "Message the coach" });
-    await composer.fill(`Please add a task titled "${title}" with an estimate of 5 minutes.`);
-    await composer.press("Enter");
-    card = page.locator('[data-approval-status="pending"]').first();
-    await card.waitFor({ timeout: 90_000 });
-    const summary = (await card.locator("p").first().innerText()).trim();
-    if (!summary.toLowerCase().includes("stretch"))
-      throw new Error(`unexpected summary ${summary}`);
-    await page.getByText("needs your ok").first().waitFor();
-    if (await page.getByRole("button", { name: `Mark ${title} complete` }).count())
-      throw new Error("the task exists before approval");
-    await sleep(600); // let the card's entrance settle
-    await card.screenshot({ path: join(shots, "approval-card.png") });
-    await page.screenshot({ path: join(shots, "desktop-dark-pending.png") });
-    return summary;
+  await step("the coach cheers for the finished task", async () => {
+    const note = page.getByRole("button", { name: "Show the coach's note" });
+    await note.waitFor({ timeout: 40_000 });
+    await note.focus();
+    const text = (await page.getByRole("tooltip").innerText()).trim();
+    await note.blur();
+    const { turns } = await (await page.request.get(`${base}/api/turns`)).json();
+    const hype = turns.find((turn) => turn.trigger === "hype");
+    if (hype?.outcome !== "ok")
+      throw new Error(`no answer from the model: ${JSON.stringify(hype)}`);
+    return text;
   });
 
-  await step("approving applies the change", async () => {
-    await card.getByRole("button", { name: "Approve" }).click();
-    await page.locator('[data-approval-status="applied"]').first().waitFor({ timeout: 30_000 });
-    await page.getByRole("button", { name: `Mark ${title} complete` }).waitFor({ timeout: 10_000 });
-    // The coach finishes its answer.
-    await page.locator("[data-live]").waitFor({ state: "detached", timeout: 90_000 });
-    await page
-      .locator('[data-approval-status="applied"]')
-      .first()
-      .screenshot({ path: join(shots, "approval-card-applied.png") });
+  await step("add two more tasks", async () => {
+    const input = page.getByRole("textbox", { name: "Add task" });
+    for (const title of ["Prepare the demo", "Reply to the design review"]) {
+      await input.fill(title);
+      await input.press("Enter");
+      await page.getByRole("button", { name: `Mark ${title} complete` }).waitFor();
+    }
   });
 
   await step("desktop dark screenshot", async () => {
     await page.screenshot({ path: join(shots, "desktop-dark.png"), fullPage: true });
   });
 
-  await step("the activity drawer shows the turn", async () => {
+  await step("the activity drawer shows the model request", async () => {
     await page.getByRole("button", { name: "Agent activity" }).click();
     const dialog = page.getByRole("dialog", { name: "Agent activity" });
-    await dialog.locator('tr[data-trigger="chat"]').first().waitFor({ timeout: 10_000 });
-    const rows = await dialog.locator('tr[data-trigger="chat"]').count();
+    await dialog.locator('tr[data-trigger="hype"]').first().waitFor({ timeout: 10_000 });
+    const rows = await dialog.locator('tr[data-trigger="hype"]').count();
     await sleep(400); // the slide-in
     await page.screenshot({ path: join(shots, "activity-drawer.png") });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
-    return `${rows} chat turns`;
+    return `${rows} hype requests`;
   });
 
   await step("desktop light screenshot", async () => {

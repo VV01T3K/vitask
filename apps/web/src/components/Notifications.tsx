@@ -42,7 +42,7 @@ function CoachToast({
   );
 }
 
-/** Toasts for what the coach says outside the chat: a cheer for a finished task, a care nudge. */
+/** Toasts for what the coach writes: a cheer for a finished task, a care nudge. */
 export function Notifications() {
   const { store } = useClient();
   useEffect(

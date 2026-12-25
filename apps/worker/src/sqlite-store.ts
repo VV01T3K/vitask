@@ -7,12 +7,8 @@ import type {
   WorkspaceStore,
 } from "@vitask/coach";
 import type {
-  Approval,
-  ApprovalStatus,
   CareTimer,
-  FocusPlan,
   Hype,
-  MemoryFact,
   Nudge,
   Session,
   Task,
@@ -90,23 +86,10 @@ const toHype = (r: Row): Hype => ({
   createdAt: num(r.created_at),
 });
 
-const toApproval = (r: Row): Approval => ({
-  id: str(r.id),
-  tool: str(r.tool) as Approval["tool"],
-  args: JSON.parse(str(r.args_json)) as Approval["args"],
-  summary: str(r.summary),
-  status: str(r.status) as ApprovalStatus,
-  createdAt: num(r.created_at),
-  expiresAt: num(r.expires_at),
-  decidedAt: numOrNull(r.decided_at),
-  result: strOrNull(r.result),
-});
-
 const toTurn = (r: Row): TurnLogEntry => ({
   id: str(r.id),
   at: num(r.at),
   trigger: str(r.trigger) as TurnLogEntry["trigger"],
-  conversationId: strOrNull(r.conversation_id),
   runId: strOrNull(r.run_id),
   provider: str(r.provider),
   model: str(r.model),
@@ -115,7 +98,6 @@ const toTurn = (r: Row): TurnLogEntry => ({
   cacheReadTokens: num(r.cache_read_tokens),
   costUsd: numOrNull(r.cost_usd),
   latencyMs: numOrNull(r.latency_ms),
-  toolCalls: JSON.parse(str(r.tool_calls_json)) as string[],
   outcome: str(r.outcome) as TurnLogEntry["outcome"],
   error: strOrNull(r.error),
 });
@@ -154,7 +136,6 @@ const SESSION_COLUMNS = {
 const SESSION_TASK_COLUMNS = {
   guardTaskId: "guard_task_id",
   wrapUpTaskId: "wrap_up_task_id",
-  handoffAt: "handoff_at",
 } as const satisfies Record<keyof SessionTasks, string>;
 
 function assignments(
@@ -326,13 +307,12 @@ export class SqliteWorkspaceStore implements WorkspaceStore {
   }
   async getSessionTasks(id: string) {
     const row = await this.#db.get<Row>(
-      "SELECT guard_task_id, wrap_up_task_id, handoff_at FROM sessions WHERE id = ?",
+      "SELECT guard_task_id, wrap_up_task_id FROM sessions WHERE id = ?",
       id,
     );
     return {
       guardTaskId: numOrNull(row?.guard_task_id ?? null),
       wrapUpTaskId: numOrNull(row?.wrap_up_task_id ?? null),
-      handoffAt: numOrNull(row?.handoff_at ?? null),
     };
   }
   async setSessionTasks(id: string, patch: Partial<SessionTasks>) {
@@ -406,111 +386,13 @@ export class SqliteWorkspaceStore implements WorkspaceStore {
     return rows.map(toHype).reverse();
   }
 
-  async listMemory(): Promise<MemoryFact[]> {
-    const rows = await this.#db.all<Row>("SELECT * FROM memory_facts ORDER BY created_at, id");
-    return rows.map((r) => ({ id: str(r.id), text: str(r.text), createdAt: num(r.created_at) }));
-  }
-  async insertMemory(fact: MemoryFact) {
-    await this.#db.run(
-      "INSERT INTO memory_facts (id, text, created_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING",
-      fact.id,
-      fact.text,
-      fact.createdAt,
-    );
-  }
-  async deleteMemory(id: string) {
-    return (await this.#db.runCounted("DELETE FROM memory_facts WHERE id = ?", id)) > 0;
-  }
-
-  async insertApproval(a: Approval, waitTaskId: number | null) {
-    const changed = await this.#db.runCounted(
-      `INSERT INTO approvals (id, tool, args_json, summary, status, created_at, expires_at, decided_at, result, wait_task_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-      a.id,
-      a.tool,
-      JSON.stringify(a.args),
-      a.summary,
-      a.status,
-      a.createdAt,
-      a.expiresAt,
-      a.decidedAt,
-      a.result,
-      waitTaskId,
-    );
-    return changed > 0;
-  }
-  async getApproval(id: string) {
-    const row = await this.#db.get<Row>("SELECT * FROM approvals WHERE id = ?", id);
-    return row && toApproval(row);
-  }
-  async getApprovalWaitTask(id: string) {
-    return numOrNull(
-      (await this.#db.get<Row>("SELECT wait_task_id FROM approvals WHERE id = ?", id))
-        ?.wait_task_id ?? null,
-    );
-  }
-  async setApprovalWaitTask(id: string, taskId: number) {
-    await this.#db.run("UPDATE approvals SET wait_task_id = ? WHERE id = ?", taskId, id);
-  }
-  async listApprovals(options: { status?: ApprovalStatus; limit: number }) {
-    const rows =
-      options.status === undefined
-        ? await this.#db.all<Row>(
-            "SELECT * FROM approvals ORDER BY created_at DESC LIMIT ?",
-            options.limit,
-          )
-        : await this.#db.all<Row>(
-            "SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC LIMIT ?",
-            options.status,
-            options.limit,
-          );
-    return rows.map(toApproval).reverse();
-  }
-  async transitionApproval(
-    id: string,
-    from: readonly ApprovalStatus[],
-    patch: { status: ApprovalStatus; decidedAt?: number; result?: string | null },
-  ) {
-    const { sql, values } = assignments(patch, {
-      status: "status",
-      decidedAt: "decided_at",
-      result: "result",
-    });
-    const changed = await this.#db.runCounted(
-      `UPDATE approvals SET ${sql} WHERE id = ? AND status IN (${from.map(() => "?").join(", ")})`,
-      ...values,
-      id,
-      ...from,
-    );
-    return changed > 0 ? this.getApproval(id) : undefined;
-  }
-
-  async getPlan(): Promise<FocusPlan | undefined> {
-    const row = await this.#db.get<Row>("SELECT * FROM plans ORDER BY created_at DESC LIMIT 1");
-    if (!row) return undefined;
-    return {
-      id: str(row.id),
-      blocks: JSON.parse(str(row.blocks_json)) as FocusPlan["blocks"],
-      createdAt: num(row.created_at),
-    };
-  }
-  async setPlan(plan: FocusPlan) {
-    await this.#db.run(
-      "INSERT INTO plans (id, blocks_json, created_at) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET blocks_json = excluded.blocks_json",
-      plan.id,
-      JSON.stringify(plan.blocks),
-      plan.createdAt,
-    );
-  }
-
   async insertTurn(t: TurnLogEntry) {
     await this.#db.run(
-      `INSERT INTO turn_log (id, at, trigger, conversation_id, run_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cost_usd, latency_ms, tool_calls_json, outcome, error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO turn_log (id, at, trigger, run_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cost_usd, latency_ms, outcome, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       t.id,
       t.at,
       t.trigger,
-      t.conversationId,
       t.runId,
       t.provider,
       t.model,
@@ -519,7 +401,6 @@ export class SqliteWorkspaceStore implements WorkspaceStore {
       t.cacheReadTokens,
       t.costUsd,
       t.latencyMs,
-      JSON.stringify(t.toolCalls),
       t.outcome,
       t.error,
     );
@@ -535,14 +416,5 @@ export class SqliteWorkspaceStore implements WorkspaceStore {
       since,
     );
     return num(row?.n ?? 0);
-  }
-
-  async recordChat(at: number, since: number) {
-    await this.#db.run("DELETE FROM chat_events WHERE at < ?", since);
-    await this.#db.run("INSERT INTO chat_events (at) VALUES (?)", at);
-    return num(
-      (await this.#db.get<Row>("SELECT COUNT(*) AS n FROM chat_events WHERE at >= ?", since))?.n ??
-        0,
-    );
   }
 }

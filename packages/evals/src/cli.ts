@@ -36,7 +36,7 @@ const { values } = parseArgs({
 if (values.help) {
   console.log(`vitask coach evals
 
-  --faux               scripted faux model, no key needed (cases with a faux script only)
+  --faux               scripted faux model, no key needed
   --matrix             run ${MATRIX.join(", ")} and compare
   --model <id>         Groq model under test (repeatable; default ${PRODUCTION_MODEL})
   --judge <id|none>    judge model (default qwen/qwen3.8-27b, or ${PRODUCTION_MODEL} when testing qwen)
@@ -50,7 +50,6 @@ if (values.help) {
 
 function selectCases(): EvalCase[] {
   let cases = [...DATASET];
-  if (values.faux) cases = cases.filter((c) => c.faux !== undefined);
   if (values.cases) {
     const ids = new Set(values.cases.split(","));
     cases = cases.filter((c) => ids.has(c.id));
@@ -98,7 +97,7 @@ async function main(): Promise<number> {
         concurrency: 1,
         budgetUsd,
         timeoutMs: 30_000,
-        onStart: (testCase, ids) => faux.load(testCase, ids),
+        onStart: (testCase) => faux.load(testCase),
         onResult: progress("faux"),
       }),
     );

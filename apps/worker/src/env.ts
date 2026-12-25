@@ -26,10 +26,8 @@ export interface Env {
   readonly COACH_PROVIDER?: string;
   readonly COACH_MODEL?: string;
   readonly DAILY_TOKEN_BUDGET?: string;
-  readonly CHAT_RATE_LIMIT_PER_MINUTE?: string;
   readonly MAX_SESSION_MINUTES?: string;
   readonly MIN_TIMER_INTERVAL_SECONDS?: string;
-  readonly APPROVAL_TTL_SECONDS?: string;
   readonly GROQ_API_KEY?: string;
 }
 
@@ -71,13 +69,11 @@ export function configFromEnv(env: Env): CoachConfig {
     provider: env.COACH_PROVIDER || DEFAULT_CONFIG.provider,
     model: env.COACH_MODEL || DEFAULT_CONFIG.model,
     dailyTokenBudget: positive(env.DAILY_TOKEN_BUDGET, DEFAULT_CONFIG.dailyTokenBudget),
-    chatPerMinute: positive(env.CHAT_RATE_LIMIT_PER_MINUTE, DEFAULT_CONFIG.chatPerMinute),
     maxSessionMs: positive(env.MAX_SESSION_MINUTES, DEFAULT_CONFIG.maxSessionMs / 60_000) * 60_000,
     minTimerIntervalSeconds: positive(
       env.MIN_TIMER_INTERVAL_SECONDS,
       DEFAULT_CONFIG.minTimerIntervalSeconds,
     ),
-    approvalTtlMs: positive(env.APPROVAL_TTL_SECONDS, DEFAULT_CONFIG.approvalTtlMs / 1000) * 1000,
   };
 }
 

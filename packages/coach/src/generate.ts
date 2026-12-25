@@ -27,14 +27,13 @@ function outcomeOf(message: AssistantMessage): TurnOutcome {
 export function turnFromMessage(
   deps: Pick<CoachDeps, "newId" | "now">,
   message: AssistantMessage,
-  meta: { trigger: Trigger; conversationId: string | null; runId: string | null },
+  meta: { trigger: Trigger; runId: string | null },
 ): TurnLogEntry {
   const usage = message.usage;
   return {
     id: deps.newId("turn"),
     at: message.timestamp || deps.now(),
     trigger: meta.trigger,
-    conversationId: meta.conversationId,
     runId: meta.runId,
     provider: message.provider,
     model: message.model,
@@ -43,7 +42,6 @@ export function turnFromMessage(
     cacheReadTokens: usage.cacheRead,
     costUsd: Number.isFinite(usage.cost.total) ? usage.cost.total : null,
     latencyMs: message.durationMs === undefined ? null : Math.round(message.durationMs),
-    toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])),
     outcome: outcomeOf(message),
     error: message.errorMessage === undefined ? null : loggedError(message.errorMessage),
   };
@@ -87,7 +85,7 @@ export type OneShot = {
 };
 
 /**
- * A single model request outside the coach conversation (hype, nudge, wrap-up). Never throws: over budget, on a
+ * A single model request (hype, nudge, wrap-up). Never throws: over budget, on a
  * provider error or an empty answer it returns `fallback`, and every request it makes is logged.
  */
 export async function generateOneShot(
@@ -101,7 +99,6 @@ export async function generateOneShot(
       id: deps.newId("turn"),
       at: deps.now(),
       trigger: request.trigger,
-      conversationId: null,
       runId: request.runId,
       provider: config.provider,
       model: config.model,
@@ -110,7 +107,6 @@ export async function generateOneShot(
       cacheReadTokens: 0,
       costUsd: 0,
       latencyMs: null,
-      toolCalls: [],
       outcome: "budget_exhausted",
       error: null,
     });
@@ -138,7 +134,6 @@ export async function generateOneShot(
       id: deps.newId("turn"),
       at: deps.now(),
       trigger: request.trigger,
-      conversationId: null,
       runId: request.runId,
       provider: config.provider,
       model: config.model,
@@ -147,7 +142,6 @@ export async function generateOneShot(
       cacheReadTokens: 0,
       costUsd: null,
       latencyMs: null,
-      toolCalls: [],
       outcome: "error",
       error: loggedError(String(error)),
     });
@@ -157,7 +151,6 @@ export async function generateOneShot(
     deps,
     turnFromMessage(deps, message, {
       trigger: request.trigger,
-      conversationId: null,
       runId: request.runId,
     }),
   );

@@ -11,7 +11,6 @@ function setup(respond: (method: string, path: string, body: unknown) => unknown
   const store = createStore();
   store.dispatch({ type: "snapshot", snapshot: snapshot() });
   const notified: UiError[] = [];
-  const seen: unknown[] = [];
   const bodies: unknown[] = [];
   const fakeHttp = (async (method: string, path: string, _schema: unknown, body?: unknown) => {
     bodies.push(body);
@@ -23,23 +22,11 @@ function setup(respond: (method: string, path: string, body: unknown) => unknown
   const actions = createActions({
     store,
     http: fakeHttp,
-    socket: {
-      request: async (command) => {
-        seen.push(command);
-        if (command.type === "chat.send" && command.text === "fail")
-          throw {
-            code: "budget_exhausted",
-            message: "No budget",
-            retryAfterMs: 1000,
-          } satisfies UiError;
-        return { submissionId: 1 };
-      },
-    },
     now: () => 5_000,
     newId: () => `id-${++id}-padding`,
     notify: (error) => notified.push(error),
   });
-  return { store, actions, notified, seen, bodies };
+  return { store, actions, notified, bodies };
 }
 
 describe("actions", () => {
@@ -90,28 +77,5 @@ describe("actions", () => {
     );
     await actions.deleteTask("t1");
     expect(viewTasks(store.getState()).map((t) => t.id)).toEqual(["t1"]);
-  });
-
-  it("sends chat over the socket and records a refusal on the message", async () => {
-    const { store, actions, seen } = setup(() => null);
-    expect(await actions.sendChat("plan my hour")).toBeNull();
-    expect(store.getState().chats[0]).toMatchObject({ text: "plan my hour", status: "accepted" });
-    expect(seen[0]).toMatchObject({ type: "chat.send", text: "plan my hour" });
-    expect((await actions.sendChat("fail"))?.code).toBe("budget_exhausted");
-    expect(store.getState().chats[1]).toMatchObject({
-      status: "failed",
-      error: { code: "budget_exhausted" },
-    });
-  });
-
-  it("decides approvals over the socket", async () => {
-    const { store, actions, seen } = setup(() => null);
-    await actions.decide("a1", "approve");
-    expect(seen[0]).toMatchObject({
-      type: "approval.decide",
-      approvalId: "a1",
-      decision: "approve",
-    });
-    expect(store.getState().decisions.a1).toEqual({ decision: "approve", error: null });
   });
 });

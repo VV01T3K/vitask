@@ -17,7 +17,6 @@ export function caseTable(suite: SuiteResult): string {
       r.category,
       r.status.toUpperCase(),
       r.judge ? `${r.judge.score}/5` : "",
-      r.toolCalls.join(", "),
       String(r.inputTokens + r.outputTokens + r.judgeTokens),
       usd(r.costUsd + r.judgeCostUsd),
       ms(r.durationMs),
@@ -25,8 +24,8 @@ export function caseTable(suite: SuiteResult): string {
     ].map(cell),
   );
   return [
-    "| case | category | result | judge | tools | tokens | cost | time | notes |",
-    "|---|---|---|---|---|---|---|---|---|",
+    "| case | category | result | judge | tokens | cost | time | notes |",
+    "|---|---|---|---|---|---|---|---|",
     ...rows.map((r) => `| ${r.join(" | ")} |`),
   ].join("\n");
 }
@@ -39,7 +38,7 @@ export function summaryLines(summary: Summary): string[] {
     `Tokens: ${summary.totalTokens} (coach ${summary.coachTokens}, judge ${summary.judgeTokens})`,
     `Cost: ${usd(summary.totalCostUsd)}`,
     `Model request latency (${summary.latencySource === "fetch" ? "measured at fetch, rate-limit waits excluded" : "from the turn log"}): p50 ${ms(summary.requestLatencyP50Ms)}, p95 ${ms(summary.requestLatencyP95Ms)}`,
-    `Case wall time (approvals and rate-limit waits included): p50 ${ms(summary.caseDurationP50Ms)}, p95 ${ms(summary.caseDurationP95Ms)}`,
+    `Case wall time (rate-limit waits included): p50 ${ms(summary.caseDurationP50Ms)}, p95 ${ms(summary.caseDurationP95Ms)}`,
     `By category: ${Object.entries(summary.byCategory)
       .map(([category, c]) => `${category} ${c.passed}/${c.total}`)
       .join(", ")}`,

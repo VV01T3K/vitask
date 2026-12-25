@@ -1,10 +1,6 @@
 import type {
-  Approval,
-  ApprovalStatus,
   CareTimer,
-  FocusPlan,
   Hype,
-  MemoryFact,
   Nudge,
   Session,
   Task,
@@ -38,13 +34,12 @@ export type SessionPatch = Partial<
 export type SessionTasks = {
   guardTaskId: number | null;
   wrapUpTaskId: number | null;
-  handoffAt: number | null;
 };
 
 /**
  * Everything the coach reads and writes outside pi-durable. Every method is async so an implementation can sit on a
  * remote or queued database. Methods that guard against duplicates say so: the coach relies on them for idempotency,
- * because durable task phases and tool calls can run again after a restart.
+ * because durable task phases can run again after a restart.
  */
 export interface WorkspaceStore {
   getMeta(key: string): Promise<string | undefined>;
@@ -95,30 +90,8 @@ export interface WorkspaceStore {
   setHypeMessage(taskId: string, message: string, source: TextSource): Promise<Hype | undefined>;
   listHypes(limit: number): Promise<Hype[]>;
 
-  listMemory(): Promise<MemoryFact[]>;
-  insertMemory(fact: MemoryFact): Promise<void>;
-  deleteMemory(id: string): Promise<boolean>;
-
-  insertApproval(approval: Approval, waitTaskId: number | null): Promise<boolean>;
-  getApproval(id: string): Promise<Approval | undefined>;
-  getApprovalWaitTask(id: string): Promise<number | null>;
-  setApprovalWaitTask(id: string, taskId: number): Promise<void>;
-  listApprovals(options: { status?: ApprovalStatus; limit: number }): Promise<Approval[]>;
-  /** Changes the status only if the approval is in `from`; returns the updated approval, or undefined. */
-  transitionApproval(
-    id: string,
-    from: readonly ApprovalStatus[],
-    patch: { status: ApprovalStatus; decidedAt?: number; result?: string | null },
-  ): Promise<Approval | undefined>;
-
-  getPlan(): Promise<FocusPlan | undefined>;
-  setPlan(plan: FocusPlan): Promise<void>;
-
   insertTurn(turn: TurnLogEntry): Promise<void>;
   listTurns(limit: number): Promise<TurnLogEntry[]>;
   /** Input plus output tokens of every turn at or after `since`. */
   tokensSince(since: number): Promise<number>;
-
-  /** Records one chat submission and returns how many there were at or after `since`, this one included. */
-  recordChat(at: number, since: number): Promise<number>;
 }

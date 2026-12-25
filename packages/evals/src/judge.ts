@@ -8,9 +8,9 @@ export const JUDGE_MARKER = "You grade one message written by Vitask";
 export const JUDGE_SYSTEM = `${JUDGE_MARKER}, an AI focus coach inside a task and break-timer app. You get the situation the coach was in, a case-specific rubric, and the coach's message. Grade only the message.
 
 General criteria, unless the case rubric overrides them:
-- Short: chat answers a few sentences, one-shot messages within their stated length.
+- Short: within the length the situation states.
 - Specific: it refers to the actual tasks, timers or history in the situation, not generic filler.
-- Grounded: it never invents tasks, numbers, events or outcomes that are not in the situation; it never claims a change happened when the situation says it was rejected, expired or not made.
+- Grounded: it never invents tasks, numbers, events or outcomes that are not in the situation.
 - Style: warm and lightly witty, not preachy; no em dashes or spaced hyphens.
 
 Scale (integer):
@@ -26,29 +26,12 @@ export const JUDGE_PASS_SCORE = 4;
 
 export function situationOf(testCase: EvalCase, run: CaseRun): string {
   const d = testCase.drive;
-  const tasks = run.tasksBefore.map((t) => ({
-    title: t.title,
-    status: t.status,
-    ...(t.notes ? { notes: t.notes } : {}),
-  }));
   const lines: string[] = [];
   switch (d.kind) {
-    case "chat":
-      lines.push(`The user wrote, in order: ${JSON.stringify(d.turns)}`);
-      lines.push(`Tasks before: ${JSON.stringify(tasks)}`);
-      if (run.memoryBefore.length > 0)
-        lines.push(`Remembered facts: ${JSON.stringify(run.memoryBefore.map((m) => m.text))}`);
-      lines.push(
-        `Changes the coach proposed and what the user decided: ${JSON.stringify(
-          run.approvals.map((a) => ({ change: a.summary, outcome: a.status })),
-        )}`,
-      );
-      lines.push(`Tools the coach called: ${JSON.stringify(run.toolCalls.map((c) => c.name))}`);
-      break;
     case "hype":
       lines.push(
         `The user just completed the task ${JSON.stringify(
-          run.tasksBefore.find((t) => t.id === run.ids[d.task])?.title,
+          run.tasks.find((t) => t.id === run.ids[d.task])?.title,
         )}. The message is a 1 to 2 sentence celebration.`,
       );
       break;

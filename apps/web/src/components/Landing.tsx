@@ -25,8 +25,8 @@ export function Landing() {
           </p>
 
           <p className="text-vitask-text-secondary max-w-[560px] text-base leading-relaxed sm:text-lg">
-            A small task list with care timers and an AI coach. It breaks work down, plans focus
-            blocks and nudges you to take breaks, and it asks before it changes anything.
+            A small task list with care timers. It cheers when you finish something, nudges you to
+            take breaks, and wraps up each focus session with a short debrief.
           </p>
 
           <a
