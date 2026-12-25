@@ -152,7 +152,9 @@ class Client {
         const waiter = {
           match,
           resolve: (m) => (
-            clearTimeout(timer), waiters.splice(waiters.indexOf(waiter), 1), resolve(m)
+            clearTimeout(timer),
+            waiters.splice(waiters.indexOf(waiter), 1),
+            resolve(m)
           ),
         };
         const timer = setTimeout(
