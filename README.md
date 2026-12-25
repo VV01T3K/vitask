@@ -35,7 +35,7 @@ did anonymously.
 
 - **One Durable Object per user.** Each workspace is a `WorkspaceObject` with its own SQLite database: tasks,
   timers, sessions, approvals and the agent's state live in one place with one writer. There is no shared app
-  database to scale or lock. It runs on [celld](https://celld.dev), a self-hosted runtime for Cloudflare-style
+  database to scale or lock. It runs on [celld](https://github.com/denoland/celld), a self-hosted runtime for Cloudflare-style
   Durable Objects ("cells") that keeps state in a bucket you own. The same code runs on Cloudflare Workers.
 - **Agent runs that survive restarts.** The coach runs on
   [pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable), an agent harness that checkpoints every
@@ -133,11 +133,14 @@ errors. The qwen row says little: 19 of its cases hit the rate limit. Full repor
 
 ## Run it locally
 
-Needs Node 24 or newer, the vite-plus CLI (`vp`), [celld 0.6.3](https://celld.dev) and a
+Needs Node 24 or newer, the vite-plus CLI (`vp`), [celld 0.6.3](https://github.com/denoland/celld/releases/tag/v0.6.3) and a
 [Groq API key](https://console.groq.com/keys) (the free tier works).
 
 ```bash
-curl -fsSL https://celld.dev/install.sh | CELLD_VERSION=v0.6.3 sh   # installs to ~/.local/bin
+# Linux x86-64; other platforms are on the same release page
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/denoland/celld/releases/download/v0.6.3/celld-x86_64-unknown-linux-gnu.gz \
+  | gunzip > ~/.local/bin/celld && chmod +x ~/.local/bin/celld
 vp install
 cp apps/worker/.dev.vars.example apps/worker/.dev.vars              # then set GROQ_API_KEY in it
 vpr dev

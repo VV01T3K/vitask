@@ -2,6 +2,8 @@ import type { Message } from "@earendil-works/pi-ai";
 import type { EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import type { CoachEntry, CoachLive } from "@vitask/protocol";
 
+import { redactAccount } from "./errors.ts";
+
 /** Kind of the notices the coach writes into its own transcript (decisions, expiries). */
 export const NOTICE_KIND = "vitask.notice";
 
@@ -102,7 +104,7 @@ export function toCoachLive(live: LiveState | undefined): CoachLive {
       failure === undefined
         ? null
         : failure.detail
-          ? `${failure.reason}: ${failure.detail}`
+          ? `${failure.reason}: ${redactAccount(failure.detail)}`
           : failure.reason,
   };
 }

@@ -217,6 +217,23 @@ describe("budgets and limits", () => {
 });
 
 describe("tasks and hype", () => {
+  it("keeps the deployer's provider account out of what visitors see", async () => {
+    const { runtime, events, chat } = await coach();
+    const failed = () =>
+      fauxAssistantMessage([], {
+        stopReason: "error",
+        errorMessage: "400: Request refused for model `m` in organization `org_01abcDEF` on tokens",
+      });
+    chat.push(failed, failed, failed);
+    await runtime.chat("hi", "req-1");
+    await waitFor(() => events.some((e) => e.type === "coach.live" && e.live.failure !== null));
+    await runtime.waitForCoachIdle();
+    const turns = await runtime.turns(10);
+    expect(turns[0]?.error).toContain("organization `org_[redacted]`");
+    const seen = JSON.stringify([events, await runtime.snapshot(), turns]);
+    expect(seen).not.toContain("org_01abcDEF");
+  });
+
   it("creates a task under the client's id, once", async () => {
     const { runtime, store } = await coach();
     const first = await runtime.createTask({ id: "task_client123", title: "Mine" });
