@@ -81,7 +81,16 @@ jobs:
         run: vp install --frozen-lockfile
       - if: steps.key.outputs.available == 'true'
         name: Install celld
-        run: curl -fsSL https://celld.dev/install.sh | CELLD_VERSION=v0.6.3 sh
+        env:
+          CELLD_URL: https://github.com/denoland/celld/releases/download/v0.6.3/celld-x86_64-unknown-linux-gnu.gz
+          CELLD_SHA256: 5084a083472cf036551a7eac63fa24d22bb9a56323c517f63205724c12783047
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/celld.gz" "$CELLD_URL"
+          echo "$CELLD_SHA256  $RUNNER_TEMP/celld.gz" | sha256sum -c
+          mkdir -p ~/.local/bin
+          gunzip -c "$RUNNER_TEMP/celld.gz" > ~/.local/bin/celld
+          chmod +x ~/.local/bin/celld
+          ~/.local/bin/celld --version
       - if: steps.key.outputs.available == 'true'
         name: Worker integration test on celld
         run: vpr --filter @vitask/worker test:integration
