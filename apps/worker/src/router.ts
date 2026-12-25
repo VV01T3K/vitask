@@ -1,9 +1,7 @@
 import type { CoachRuntime } from "@vitask/coach";
 import {
-  ChatBody,
   CreateTaskBody,
   CreateTimerBody,
-  DecideApprovalBody,
   TurnLogQuery,
   UpdateTaskBody,
   UpdateTimerBody,
@@ -66,16 +64,6 @@ const ROUTES: Route[] = [
 
   route("POST", "/api/session/start", async (runtime) => json(await runtime.startSession())),
   route("POST", "/api/session/end", async (runtime) => json(await runtime.endSession())),
-
-  route("POST", "/api/chat", async (runtime, request) => {
-    const { text, requestId } = await body(request, ChatBody);
-    const { submissionId } = await runtime.chat(text, requestId);
-    return json({ submissionId, requestId }, 202);
-  }),
-  route("POST", "/api/approvals/:id", async (runtime, request, [approvalId]) => {
-    const { decision } = await body(request, DecideApprovalBody);
-    return json(await runtime.decideApproval(approvalId!, decision));
-  }),
 
   route("GET", "/api/turns", async (runtime, request) => {
     const { limit } = TurnLogQuery.parse(Object.fromEntries(new URL(request.url).searchParams));

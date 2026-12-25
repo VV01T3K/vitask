@@ -1,22 +1,7 @@
 import { z } from "zod";
 
-import { ApiError, ApprovalDecision, PROTOCOL_VERSION, Snapshot } from "./api.ts";
-import {
-  Approval,
-  BudgetStatus,
-  CareTimer,
-  CoachEntry,
-  CoachLive,
-  FocusPlan,
-  Hype,
-  Id,
-  LIMITS,
-  MemoryFact,
-  Nudge,
-  Session,
-  Task,
-  TurnLogEntry,
-} from "./domain.ts";
+import { ApiError, PROTOCOL_VERSION, Snapshot } from "./api.ts";
+import { BudgetStatus, CareTimer, Hype, Id, Nudge, Session, Task, TurnLogEntry } from "./domain.ts";
 
 /**
  * Events change the client's copy of the snapshot. The server sends `hello` with a full snapshot on every connect
@@ -31,13 +16,6 @@ export const ServerEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("session.updated"), session: Session }),
   z.object({ type: z.literal("nudge"), nudge: Nudge }),
   z.object({ type: z.literal("hype"), hype: Hype }),
-  z.object({ type: z.literal("approval.upserted"), approval: Approval }),
-  z.object({ type: z.literal("memory.updated"), memory: z.array(MemoryFact) }),
-  z.object({ type: z.literal("plan.updated"), plan: FocusPlan }),
-  /** A committed transcript item; ids increase. */
-  z.object({ type: z.literal("coach.entry"), entry: CoachEntry }),
-  /** The coach's live state: streamed text, running tools; sent whole on each change. */
-  z.object({ type: z.literal("coach.live"), live: CoachLive }),
   z.object({ type: z.literal("turn.logged"), turn: TurnLogEntry }),
   z.object({ type: z.literal("budget.updated"), budget: BudgetStatus }),
 ]);
@@ -51,35 +29,17 @@ export const ServerMessage = z.union([
       protocol: z.literal(PROTOCOL_VERSION),
       snapshot: Snapshot,
     }),
-    /** Answer to a command that succeeded. */
-    z.object({ type: z.literal("ack"), requestId: z.string(), result: z.unknown() }),
-    /** Answer to a command that failed, or a protocol violation (`requestId` absent). */
-    z.object({
-      type: z.literal("error"),
-      requestId: z.string().nullable(),
-      error: ApiError.shape.error,
-    }),
+    /** The server could not read a client message. */
+    z.object({ type: z.literal("error"), error: ApiError.shape.error }),
     z.object({ type: z.literal("pong") }),
   ]),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
 
-const requestId = z.string().min(8).max(64);
-
+/** The socket only carries changes to the client; the user's actions go over HTTP. */
 export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ping") }),
   z.object({ type: z.literal("resync") }),
-  z.object({
-    type: z.literal("chat.send"),
-    requestId,
-    text: z.string().trim().min(1).max(LIMITS.chatText),
-  }),
-  z.object({
-    type: z.literal("approval.decide"),
-    requestId,
-    approvalId: Id,
-    decision: ApprovalDecision,
-  }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 

@@ -1,13 +1,4 @@
-import type {
-  Approval,
-  CareTimer,
-  CoachEntry,
-  Nudge,
-  Session,
-  Snapshot,
-  Task,
-  TurnLogEntry,
-} from "@vitask/protocol";
+import type { CareTimer, Nudge, Session, Snapshot, Task, TurnLogEntry } from "@vitask/protocol";
 
 export function task(overrides: Partial<Task> = {}): Task {
   return {
@@ -70,42 +61,11 @@ export function nudge(overrides: Partial<Nudge> = {}): Nudge {
   };
 }
 
-export function approval(overrides: Partial<Approval> = {}): Approval {
-  return {
-    id: "a1",
-    tool: "add_task",
-    args: { title: "Stretch" },
-    summary: 'Add task "Stretch"',
-    status: "pending",
-    createdAt: 2_000,
-    expiresAt: 602_000,
-    decidedAt: null,
-    result: null,
-    ...overrides,
-  };
-}
-
-export function entry(overrides: Partial<CoachEntry> = {}): CoachEntry {
-  return {
-    id: 1,
-    role: "user",
-    at: 1_000,
-    text: "hi",
-    toolCalls: [],
-    toolName: null,
-    toolCallId: null,
-    approvalId: null,
-    isError: false,
-    ...overrides,
-  };
-}
-
 export function turn(overrides: Partial<TurnLogEntry> = {}): TurnLogEntry {
   return {
     id: "turn1",
     at: 3_000,
-    trigger: "chat",
-    conversationId: null,
+    trigger: "hype",
     runId: null,
     provider: "groq",
     model: "openai/gpt-oss-120b",
@@ -114,7 +74,6 @@ export function turn(overrides: Partial<TurnLogEntry> = {}): TurnLogEntry {
     cacheReadTokens: 0,
     costUsd: 0.0001,
     latencyMs: 400,
-    toolCalls: [],
     outcome: "ok",
     error: null,
     ...overrides,
@@ -123,21 +82,13 @@ export function turn(overrides: Partial<TurnLogEntry> = {}): TurnLogEntry {
 
 export function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
-    protocol: 1,
+    protocol: 2,
     tasks: [task()],
     timers: [timer()],
     session: null,
     nudges: [],
     hypes: [],
-    approvals: [],
-    memory: [],
-    plan: null,
-    coach: {
-      model: "groq/openai/gpt-oss-120b",
-      entries: [],
-      live: { busy: false, partialText: "", tools: [], failure: null },
-    },
-    budget: { dailyTokenLimit: 200_000, tokensUsedToday: 0, chatPerMinute: 10 },
+    budget: { dailyTokenLimit: 200_000, tokensUsedToday: 0 },
     ...overrides,
   };
 }

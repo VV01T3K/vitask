@@ -5,7 +5,6 @@ import type { CoachDeps } from "./deps.ts";
 import { generateOneShot } from "./generate.ts";
 import { endSession } from "./operations.ts";
 import {
-  handoffNote,
   HYPE_SYSTEM,
   hypePrompt,
   NUDGE_SYSTEM,
@@ -148,12 +147,8 @@ export function createCoachTasks(deps: CoachDeps) {
     abort: (_task, runtime, context) => aborted(runtime, context),
   });
 
-  /** Writes the debrief from the session's real history, then hands the coach a fresh context. */
-  const WrapUp = defineTask<
-    { sessionId: string },
-    { phase: "debrief" } | { phase: "handoff" },
-    null
-  >({
+  /** Writes the debrief from the session's real history, then closes the session. */
+  const WrapUp = defineTask<{ sessionId: string }, { phase: "debrief" }, null>({
     name: "vitask.wrap-up",
     version: 1,
     initial: () => ({ phase: "debrief" }),
@@ -196,27 +191,6 @@ export function createCoachTasks(deps: CoachDeps) {
           });
           if (updated) deps.publish({ type: "session.updated", session: updated });
         }
-        await runtime.commit(
-          () => ({ status: "running", checkpoint: { phase: "handoff" } }),
-          context,
-        );
-      },
-      handoff: async (task, runtime, context) => {
-        const session = await store.getSession(task.input.sessionId);
-        if (!session) return done(runtime, null, context);
-        if ((await store.getSessionTasks(session.id)).handoffAt === null) {
-          const tasks = await store.listTasks();
-          const completed = tasks
-            .filter((t) => t.completedAt !== null && t.completedAt >= session.startedAt)
-            .map((t) => t.title);
-          const stillOpen = tasks
-            .filter((t) => t.status === "open" && t.parentId === null)
-            .map((t) => t.title);
-          await deps
-            .root()
-            .reset(handoffNote({ debrief: session.debrief ?? "", completed, stillOpen }), context);
-          await store.setSessionTasks(session.id, { handoffAt: runtime.now() });
-        }
         const ended = await store.transitionSession(session.id, "wrapping_up", { status: "ended" });
         if (ended) deps.publish({ type: "session.updated", session: ended });
         await done(runtime, null, context);
@@ -225,27 +199,7 @@ export function createCoachTasks(deps: CoachDeps) {
     abort: (_task, runtime, context) => aborted(runtime, context),
   });
 
-  /**
-   * Holds a gated tool call until the user decides: it sleeps until the approval expires, and the host aborts it to
-   * wake the call early. pi-durable 1.5.2 has no signals, so an abort is the wake-up and the store holds the decision.
-   */
-  const ApprovalWait = defineTask<
-    { approvalId: string; until: number },
-    { phase: "wait" } | { phase: "expired" },
-    "expired"
-  >({
-    name: "vitask.approval-wait",
-    version: 1,
-    initial: () => ({ phase: "wait" }),
-    phases: {
-      wait: (task, runtime, context) =>
-        runtime.sleepUntil(task.input.until, { phase: "expired" }, context),
-      expired: (_task, runtime, context) => done(runtime, "expired" as const, context),
-    },
-    abort: (_task, runtime, context) => aborted(runtime, context),
-  });
-
-  return { CareTimer, Hype, SessionGuard, WrapUp, ApprovalWait };
+  return { CareTimer, Hype, SessionGuard, WrapUp };
 }
 
 export type CoachTasks = ReturnType<typeof createCoachTasks>;

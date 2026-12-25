@@ -1,6 +1,6 @@
 import { ServerMessage, type ClientMessage } from "@vitask/protocol";
 
-import type { Action, UiError } from "./types.ts";
+import type { Action } from "./types.ts";
 
 /** The parts of the browser the socket needs; tests pass fakes. */
 export type SocketEnv = {
@@ -12,23 +12,10 @@ export type SocketEnv = {
   isOnline: () => boolean;
 };
 
-type Command = Extract<ClientMessage, { requestId: string }>;
-type Waiter = {
-  resolve: (result: unknown) => void;
-  reject: (error: UiError) => void;
-  timer: unknown;
-};
-
 const BACKOFF_BASE_MS = 500;
 const BACKOFF_MAX_MS = 30_000;
 const PING_EVERY_MS = 25_000;
 const PONG_WITHIN_MS = 10_000;
-const REQUEST_TIMEOUT_MS = 20_000;
-
-export const NOT_CONNECTED: UiError = {
-  code: "network",
-  message: "Not connected to the server. It will reconnect by itself.",
-};
 
 /** Delay before reconnect attempt `attempt` (1-based): exponential, capped, with jitter in [50%, 100%]. */
 export function backoffMs(attempt: number, random: number): number {
@@ -38,7 +25,7 @@ export function backoffMs(attempt: number, random: number): number {
 
 /**
  * One WebSocket to the workspace, kept open: reconnects with backoff, asks for a fresh snapshot after a reconnect
- * (events are not replayed), validates every message against the protocol and turns command answers into promises.
+ * (events are not replayed), and validates every message against the protocol.
  */
 export class LiveSocket {
   #socket: WebSocket | null = null;
@@ -48,7 +35,6 @@ export class LiveSocket {
   #retryTimer: unknown = null;
   #pingTimer: unknown = null;
   #pongTimer: unknown = null;
-  #waiters = new Map<string, Waiter>();
 
   constructor(
     private readonly url: string,
@@ -66,7 +52,6 @@ export class LiveSocket {
     this.#clearTimers();
     this.#socket?.close(1000);
     this.#socket = null;
-    this.#failWaiters();
   }
 
   /** The browser came back online, or the tab became visible: retry now instead of waiting out the backoff. */
@@ -74,26 +59,6 @@ export class LiveSocket {
     if (this.#stopped || this.#socket) return;
     this.env.clearTimeout(this.#retryTimer);
     this.#connect();
-  }
-
-  get isOpen(): boolean {
-    return this.#socket?.readyState === 1;
-  }
-
-  /** Sends a command and resolves with the server's `ack` result, or rejects with its `error`. */
-  request(command: Command): Promise<unknown> {
-    if (!this.#socket || !this.isOpen) return Promise.reject(NOT_CONNECTED);
-    return new Promise((resolve, reject) => {
-      const timer = this.env.setTimeout(() => {
-        this.#waiters.delete(command.requestId);
-        reject({
-          code: "network",
-          message: "The server did not answer in time.",
-        } satisfies UiError);
-      }, REQUEST_TIMEOUT_MS);
-      this.#waiters.set(command.requestId, { resolve, reject, timer });
-      this.#socket!.send(JSON.stringify(command));
-    });
   }
 
   #connect(): void {
@@ -124,7 +89,6 @@ export class LiveSocket {
       if (this.#socket !== socket) return;
       this.#socket = null;
       this.#clearTimers();
-      this.#failWaiters();
       if (!this.#stopped) this.#scheduleReconnect();
     };
     socket.onerror = () => {}; // a close event follows
@@ -146,21 +110,11 @@ export class LiveSocket {
     }
     const message = parsed.data;
     this.#schedulePing(); // any message proves the line is alive
-    if (message.type === "ack" || (message.type === "error" && message.requestId !== null)) {
-      const waiter = this.#waiters.get(message.requestId!);
-      if (waiter) {
-        this.#waiters.delete(message.requestId!);
-        this.env.clearTimeout(waiter.timer);
-        if (message.type === "ack") waiter.resolve(message.result);
-        else waiter.reject(message.error);
-      }
-      return;
-    }
     this.dispatch({ type: "message", message });
   }
 
   #send(message: ClientMessage): void {
-    if (this.isOpen) this.#socket!.send(JSON.stringify(message));
+    if (this.#socket?.readyState === 1) this.#socket.send(JSON.stringify(message));
   }
 
   #schedulePing(): void {
@@ -196,16 +150,5 @@ export class LiveSocket {
     this.env.clearTimeout(this.#pingTimer);
     this.env.clearTimeout(this.#pongTimer);
     this.#retryTimer = this.#pingTimer = this.#pongTimer = null;
-  }
-
-  #failWaiters(): void {
-    for (const waiter of this.#waiters.values()) {
-      this.env.clearTimeout(waiter.timer);
-      waiter.reject({
-        code: "network",
-        message: "The connection dropped before the server answered.",
-      });
-    }
-    this.#waiters.clear();
   }
 }

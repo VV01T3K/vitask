@@ -2,11 +2,11 @@ import type { Wake } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { DurableObjectSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { CoachRuntime } from "@vitask/coach";
-import { ApiError, ClientMessage, PROTOCOL_VERSION, type ServerMessage } from "@vitask/protocol";
+import { ClientMessage, PROTOCOL_VERSION, type ServerMessage } from "@vitask/protocol";
 import { DurableObject } from "cloudflare:workers";
 
 import { configFromEnv, modelsFromEnv, type Env } from "./env.ts";
-import { apiError, errorBody, errorResponse, json } from "./http.ts";
+import { apiError, errorBody } from "./http.ts";
 import { migrate } from "./migrations.ts";
 import { routeApi } from "./router.ts";
 import { SqliteWorkspaceStore } from "./sqlite-store.ts";
@@ -14,7 +14,6 @@ import { SqliteWorkspaceStore } from "./sqlite-store.ts";
 /** How soon a crashed or evicted object is woken again while work is running. */
 const HEARTBEAT_MS = 60_000;
 const KEEP_OPEN_MS = 30_000;
-const INTERNAL_COMMAND_PATH = "/internal/command";
 
 /**
  * One user's workspace: tasks, timers, sessions and the coach's durable state in one SQLite database. The Harness
@@ -75,8 +74,8 @@ export class WorkspaceObject extends DurableObject<Env> {
   /**
    * Keeps the current event open while the Harness has runnable work, for at most `KEEP_OPEN_MS`. celld lets a Durable
    * Object's background work outlive its event only while I/O stays pending; pi-durable's scheduler has gaps
-   * between steps, and the next storage call then waited for the next event (the 60 s heartbeat), stalling a woken
-   * tool call or a due sleep. Cloudflare keeps the object running anyway, so this costs nothing there.
+   * between steps, and the next storage call then waited for the next event (the 60 s heartbeat), stalling a due
+   * sleep. Cloudflare keeps the object running anyway, so this costs nothing there.
    */
   #keepOpen(): void {
     const deadline = Date.now() + KEEP_OPEN_MS;
@@ -106,7 +105,6 @@ export class WorkspaceObject extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     this.#keepOpen();
-    if (new URL(request.url).pathname === INTERNAL_COMMAND_PATH) return this.#runCommand(request);
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket")
       return this.#acceptSocket(request);
     const response = await routeApi(this.#coach, request);
@@ -166,15 +164,10 @@ export class WorkspaceObject extends DurableObject<Env> {
     }
     const result = ClientMessage.safeParse(parsed);
     if (!result.success) {
-      this.#send(socket, {
-        type: "error",
-        requestId: null,
-        error: errorBody(result.error).body.error,
-      });
+      this.#send(socket, { type: "error", error: errorBody(result.error).body.error });
       return;
     }
-    const message = result.data;
-    switch (message.type) {
+    switch (result.data.type) {
       case "ping":
         return this.#send(socket, { type: "pong" });
       case "resync":
@@ -183,48 +176,6 @@ export class WorkspaceObject extends DurableObject<Env> {
           protocol: PROTOCOL_VERSION,
           snapshot: await this.#coach.snapshot(),
         });
-      case "chat.send":
-      case "approval.decide": {
-        const response = await this.#dispatchCommand(message);
-        const body: unknown = await response.json();
-        if (response.ok) {
-          this.#send(socket, { type: "ack", requestId: message.requestId, result: body });
-        } else {
-          const { error } = ApiError.parse(body);
-          this.#send(socket, { type: "error", requestId: message.requestId, error });
-        }
-      }
-    }
-  }
-
-  /**
-   * Runs a socket command as a fetch event of this same object. celld ends a `webSocketMessage` event's I/O when the
-   * handler returns, so durable work the command starts (the woken tool call, the next model turn) would fail with
-   * "the cell event ended before it could acquire an input gate" and take the Harness down. A fetch event keeps its
-   * pending I/O alive on both celld and Cloudflare. The path is not reachable from outside: the Worker forwards only
-   * `/api/*`.
-   */
-  #dispatchCommand(message: ClientMessage): Promise<Response> {
-    const self = this.env.WORKSPACE.get(this.ctx.id);
-    return self.fetch(
-      new Request(`https://workspace.internal${INTERNAL_COMMAND_PATH}`, {
-        method: "POST",
-        body: JSON.stringify(message),
-      }),
-    );
-  }
-
-  async #runCommand(request: Request): Promise<Response> {
-    try {
-      const message = ClientMessage.parse(await request.json());
-      if (message.type === "chat.send")
-        return json(await this.#coach.chat(message.text, message.requestId));
-      if (message.type === "approval.decide") {
-        return json(await this.#coach.decideApproval(message.approvalId, message.decision));
-      }
-      return apiError("bad_request", "Not a command");
-    } catch (error) {
-      return errorResponse(error);
     }
   }
 

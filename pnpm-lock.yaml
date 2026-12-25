@@ -111,9 +111,6 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(esbuild@0.28.2)(react@19.3.1)(undici@8.13.1)(zod@4.6.7)
-      '@earendil-works/pi-schema':
-        specifier: 1.5.2
-        version: 1.5.2
       '@vitask/coach':
         specifier: workspace:*
         version: link:../../packages/coach
@@ -157,9 +154,6 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.5.2
         version: 1.5.2(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(esbuild@0.28.2)(react@19.3.1)(undici@8.13.1)(zod@4.6.7)
-      '@earendil-works/pi-schema':
-        specifier: 1.5.2
-        version: 1.5.2
       '@vitask/protocol':
         specifier: workspace:*
         version: link:../protocol

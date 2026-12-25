@@ -6,13 +6,9 @@ import { connect, useAppState, useClient } from "../state/client.tsx";
 import type { State, UiError } from "../state/types.ts";
 import { AccountMenu } from "./AccountMenu.tsx";
 import { ActivityDrawer } from "./ActivityDrawer.tsx";
-import { CoachPanel } from "./coach/CoachPanel.tsx";
 import { ConnectionBadge } from "./ConnectionBadge.tsx";
 import { Header } from "./Header.tsx";
-import { MemoryPanel } from "./MemoryPanel.tsx";
 import { Notifications } from "./Notifications.tsx";
-import { PlanCard } from "./PlanCard.tsx";
-import { ReviewPill } from "./ReviewPill.tsx";
 import { SessionHeader } from "./session/SessionHeader.tsx";
 import { TasksPanel } from "./tasks/TasksPanel.tsx";
 import { TimersPanel } from "./timers/TimersPanel.tsx";
@@ -82,30 +78,16 @@ export function Dashboard() {
             )}
           </main>
         ) : (
-          <main className="mx-auto grid w-full max-w-[1440px] grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,420px)]">
-            <div className="flex min-w-0 flex-col gap-4">
-              <SessionHeader />
-              <PlanCard />
-              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[3fr_2fr]">
-                <TasksPanel />
-                <div className="flex min-w-0 flex-col gap-6">
-                  <TimersPanel />
-                  <MemoryPanel />
-                </div>
-              </div>
-            </div>
-            <div className="lg:sticky lg:top-4 lg:h-[calc(100dvh-6rem)] lg:self-start">
-              <CoachPanel />
+          <main className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-4 sm:p-6">
+            <SessionHeader />
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[3fr_2fr]">
+              <TasksPanel />
+              <TimersPanel />
             </div>
           </main>
         )}
       </div>
-      {ready ? (
-        <>
-          <Notifications />
-          <ReviewPill />
-        </>
-      ) : null}
+      {ready ? <Notifications /> : null}
       {activityOpen ? <ActivityDrawer onClose={() => setActivityOpen(false)} /> : null}
     </div>
   );

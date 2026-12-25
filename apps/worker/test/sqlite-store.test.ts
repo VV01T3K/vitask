@@ -1,12 +1,8 @@
-import {
-  createModels,
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-} from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CoachRuntime } from "@vitask/coach";
+import { TurnLogEntry } from "@vitask/protocol";
 import { describe, expect, it } from "vite-plus/test";
 
 import { migrate, MIGRATIONS } from "../src/migrations.ts";
@@ -18,18 +14,6 @@ async function database() {
   return db;
 }
 
-const approval = {
-  id: "apr_1",
-  tool: "add_task" as const,
-  args: { title: "x" },
-  summary: 'Add task "x"',
-  status: "pending" as const,
-  createdAt: 1,
-  expiresAt: 2,
-  decidedAt: null,
-  result: null,
-};
-
 describe("migrations", () => {
   it("applies each version once", async () => {
     const db = await openNodeSqliteDatabase(":memory:");
@@ -37,6 +21,40 @@ describe("migrations", () => {
     expect(await migrate(db)).toBe(MIGRATIONS.at(-1)!.version);
     const rows = await db.all<{ version: number }>("SELECT version FROM schema_migrations");
     expect(rows).toHaveLength(MIGRATIONS.length);
+  });
+
+  it("removes the chat's data from a version 1 workspace and keeps the rest", async () => {
+    const db = await openNodeSqliteDatabase(":memory:");
+    await db.exec(
+      "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)",
+    );
+    for (const statement of MIGRATIONS[0]!.statements) await db.exec(statement);
+    await db.run("INSERT INTO schema_migrations (version, applied_at) VALUES (1, 1)");
+    await db.run(
+      "INSERT INTO memory_facts (id, text, created_at) VALUES ('m', 'Works at night', 1)",
+    );
+    await db.run(
+      `INSERT INTO sessions (id, status, started_at, max_ends_at, handoff_at)
+       VALUES ('s', 'ended', 1, 9, 5)`,
+    );
+    await db.run(
+      `INSERT INTO turn_log (id, at, trigger, conversation_id, provider, model, input_tokens, output_tokens, cache_read_tokens, tool_calls_json, outcome)
+       VALUES ('t', 100, 'chat', '1', 'groq', 'm', 10, 5, 0, '["list_tasks"]', 'ok')`,
+    );
+
+    await migrate(db);
+
+    const tables = await db.all<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table'",
+    );
+    const names = tables.map((table) => table.name);
+    for (const gone of ["memory_facts", "approvals", "plans", "chat_events"])
+      expect(names).not.toContain(gone);
+    const store = new SqliteWorkspaceStore(db);
+    expect((await store.getSession("s"))?.status).toBe("ended");
+    // Old chat requests still count towards the day's budget, and clients can read them.
+    expect(await store.tokensSince(0)).toBe(15);
+    expect(TurnLogEntry.parse((await store.listTurns(1))[0]).trigger).toBe("chat");
   });
 });
 
@@ -71,21 +89,6 @@ describe("SqliteWorkspaceStore", () => {
 
   it("guards duplicates and conditional transitions in SQL", async () => {
     const store = new SqliteWorkspaceStore(await database());
-    expect(await store.insertApproval(approval, null)).toBe(true);
-    expect(await store.insertApproval(approval, null)).toBe(false);
-    await store.setApprovalWaitTask("apr_1", 9);
-    expect(await store.getApprovalWaitTask("apr_1")).toBe(9);
-    expect(
-      await store.transitionApproval("apr_1", ["pending"], { status: "approved", decidedAt: 3 }),
-    ).toMatchObject({
-      status: "approved",
-      decidedAt: 3,
-      args: { title: "x" },
-    });
-    expect(
-      await store.transitionApproval("apr_1", ["pending"], { status: "rejected" }),
-    ).toBeUndefined();
-
     const nudge = {
       id: "n1",
       sessionId: "s",
@@ -115,7 +118,7 @@ describe("SqliteWorkspaceStore", () => {
     });
   });
 
-  it("tracks sessions, timers, budget and chat rate", async () => {
+  it("tracks sessions, timers and the token budget", async () => {
     const store = new SqliteWorkspaceStore(await database());
     await store.insertSession({
       id: "s",
@@ -139,7 +142,6 @@ describe("SqliteWorkspaceStore", () => {
     expect(await store.getSessionTasks("s")).toEqual({
       guardTaskId: null,
       wrapUpTaskId: 3,
-      handoffAt: null,
     });
 
     await store.insertTimer({
@@ -166,8 +168,7 @@ describe("SqliteWorkspaceStore", () => {
     const turn = {
       id: "a",
       at: 100,
-      trigger: "chat" as const,
-      conversationId: "1",
+      trigger: "hype" as const,
       runId: "r",
       provider: "groq",
       model: "m",
@@ -176,7 +177,6 @@ describe("SqliteWorkspaceStore", () => {
       cacheReadTokens: 0,
       costUsd: 0.001,
       latencyMs: 30,
-      toolCalls: ["list_tasks"],
       outcome: "ok" as const,
       error: null,
     };
@@ -184,43 +184,34 @@ describe("SqliteWorkspaceStore", () => {
     await store.insertTurn({ ...turn, id: "b", at: 50 });
     expect(await store.tokensSince(60)).toBe(15);
     expect((await store.listTurns(5)).map((t) => t.id)).toEqual(["a", "b"]);
-    expect((await store.listTurns(5))[0]?.toolCalls).toEqual(["list_tasks"]);
-
-    expect(await store.recordChat(1_000, 0)).toBe(1);
-    expect(await store.recordChat(2_000, 0)).toBe(2);
-    expect(await store.recordChat(70_000, 10_000)).toBe(1);
   });
 });
 
 describe("coach on SQLite", () => {
-  it("runs an approved tool call with pi tables and host tables in one database", async () => {
+  it("runs a whole session with pi tables and host tables in one database", async () => {
     const db = await database();
     const faux = fauxProvider({ provider: "faux", models: [{ id: "coach", reasoning: false }] });
     const models = createModels();
     models.setProvider(faux.provider);
-    faux.setResponses([
-      fauxAssistantMessage([fauxToolCall("add_task", { title: "From SQLite" })], {
-        stopReason: "toolUse",
-      }),
-      fauxAssistantMessage("Done."),
-    ]);
+    faux.setResponses([fauxAssistantMessage("Nailed it."), fauxAssistantMessage("Good session.")]);
     const store = new SqliteWorkspaceStore(db);
     const runtime = await CoachRuntime.open({
       storage: await SqliteStorage.open(db, { prefix: "pi_" }),
       store,
       models,
-      config: { provider: "faux", model: "coach", thinkingLevel: "off" },
+      config: { provider: "faux", model: "coach" },
     });
     runtime.resume();
-    await runtime.chat("add it", "request-sqlite-1");
-    let pending;
-    for (let i = 0; i < 200 && !pending; i++) {
-      pending = (await store.listApprovals({ status: "pending", limit: 1 }))[0];
-      if (!pending) await new Promise((resolve) => setTimeout(resolve, 10));
+    await runtime.startSession();
+    const task = await runtime.createTask({ title: "From SQLite" });
+    await runtime.completeTask(task.id);
+    let message: string | null | undefined;
+    for (let i = 0; i < 200 && !message; i++) {
+      message = (await store.getHype(task.id))?.message;
+      if (!message) await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    await runtime.decideApproval(pending!.id, "approve");
-    await runtime.waitForCoachIdle();
-    expect((await store.listTasks()).map((t) => t.title)).toContain("From SQLite");
+    expect(message).toBe("Nailed it.");
+    expect(await runtime.endSession()).toMatchObject({ status: "ended", debrief: "Good session." });
     const tables = await db.all<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'pi_%'",
     );

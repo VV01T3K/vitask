@@ -49,7 +49,6 @@ if (existsSync(join(workerDir, "public")))
 else mkdirSync(join(project, "public"));
 Object.assign(config.vars, {
   MIN_TIMER_INTERVAL_SECONDS: "2",
-  APPROVAL_TTL_SECONDS: "180",
   BETTER_AUTH_URL: origin,
   // celld dev cannot run `celld d1 migrations apply` (src/dev-migrations.ts).
   D1_DEV_MIGRATIONS: "apply",
@@ -134,7 +133,7 @@ class Client {
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
   socket() {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/ws?protocol=1`, {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/ws?protocol=2`, {
       headers: { Cookie: this.cookie, Origin: origin },
     });
     const messages = [];
@@ -258,52 +257,22 @@ try {
     await socket.next((m) => m.type === "task.upserted" && m.task.title === "Pushed live", 10_000);
   });
 
-  await check("a real coach turn proposes a change; approving it applies it", async () => {
-    const chat = await alice.request("POST", "/api/chat", {
-      text: 'Please add a task titled "Integration check" with an estimate of 15 minutes.',
-      requestId: `it-${Date.now()}`,
+  await check("completing a task brings a hype from the real model", async () => {
+    const { body: task } = await alice.request("POST", "/api/tasks", {
+      title: "Write the integration check",
     });
-    assert(chat.status === 202, `chat refused: ${JSON.stringify(chat)}`);
-    const proposed = await socket
-      .next((m) => m.type === "approval.upserted" && m.approval.status === "pending", 90_000)
-      .catch(async (error) => {
-        const { coach, approvals } = (await alice.request("GET", "/api/snapshot")).body;
-        throw new Error(`${error.message}; coach ${JSON.stringify({ coach, approvals })}`);
-      });
-    assert(proposed.approval.tool === "add_task", `unexpected tool ${proposed.approval.tool}`);
-    const before = await alice.request("GET", "/api/snapshot");
+    const done = await alice.request("POST", `/api/tasks/${task.id}/complete`);
+    assert(done.status === 200 && done.body.status === "done", JSON.stringify(done));
+    const { hype } = await socket.next(
+      (m) => m.type === "hype" && m.hype.taskId === task.id && m.hype.message,
+      40_000,
+    );
+    const { turn } = await socket.next((m) => m.type === "turn.logged", 10_000);
     assert(
-      !before.body.tasks.some((t) => /integration check/i.test(t.title)),
-      "nothing may change before approval",
+      hype.source === "ai" && turn.trigger === "hype" && turn.outcome === "ok",
+      JSON.stringify({ hype, turn }),
     );
-    // Decide over the socket, as the UI does.
-    socket.ws.send(
-      JSON.stringify({
-        type: "approval.decide",
-        requestId: "it-decide-1",
-        approvalId: proposed.approval.id,
-        decision: "approve",
-      }),
-    );
-    const ack = await socket.next((m) => m.requestId === "it-decide-1", 10_000);
-    assert(ack.type === "ack", `decision refused: ${JSON.stringify(ack)}`);
-    await socket.next(
-      (m) => m.type === "task.upserted" && /integration check/i.test(m.task.title),
-      30_000,
-    );
-    await socket.next(
-      (m) => m.type === "approval.upserted" && m.approval.status === "applied",
-      30_000,
-    );
-    await socket.next((m) => m.type === "coach.live" && !m.live.busy, 90_000);
-    const streamed = socket.messages.filter(
-      (m) => m.type === "coach.live" && m.live.partialText,
-    ).length;
-    const turns = (await alice.request("GET", "/api/turns")).body.turns.filter(
-      (t) => t.trigger === "chat",
-    );
-    assert(turns.length >= 2, `expected at least two logged chat turns, got ${turns.length}`);
-    return `summary ${JSON.stringify(proposed.approval.summary)}, ${turns.length} turns, ${turns.reduce((s, t) => s + t.inputTokens + t.outputTokens, 0)} tokens, ${streamed} streamed partials`;
+    return `${turn.inputTokens + turn.outputTokens} tokens: ${JSON.stringify(hype.message)}`;
   });
   socket.ws.close();
 

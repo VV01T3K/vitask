@@ -9,7 +9,7 @@ import {
 import { groqProvider } from "@earendil-works/pi-ai/providers/groq";
 
 import { JUDGE_MARKER } from "./judge.ts";
-import type { EvalCase, FauxStep } from "./types.ts";
+import type { EvalCase } from "./types.ts";
 
 /**
  * Groq with one catalog fix: pi-ai 1.5.2 sends the system prompt of reasoning models as a `developer` message, which
@@ -44,8 +44,8 @@ const ONE_SHOT_MARKERS = [
 ];
 
 /**
- * pi-ai's faux provider with one scripted case at a time: coach turns take the case's next chat step, one-shot
- * prompts get the case's text, and the judge always answers with a passing verdict. Cases run one after another in
+ * pi-ai's faux provider with one scripted case at a time: the coach's prompts get the case's text, and the
+ * judge always answers with a passing verdict. Cases run one after another in
  * faux mode, so one shared script is enough.
  */
 export function fauxModels() {
@@ -58,19 +58,15 @@ export function fauxModels() {
   });
   const models = createModels();
   models.setProvider(faux.provider);
-  let steps: FauxStep[] = [];
-  let ids: Readonly<Record<string, string>> = {};
-  let oneShot = "";
+  let text = "";
 
   const dispatch: FauxResponseFactory = (context, _options, _state, model) => {
     const system = getCurrentSystemPrompt(context.messages);
     if (model.id === "judge" || system.startsWith(JUDGE_MARKER))
       return fauxAssistantMessage('{"score": 5, "reason": "Scripted faux verdict."}');
     if (ONE_SHOT_MARKERS.some((marker) => system.includes(marker)))
-      return fauxAssistantMessage(oneShot || "(no scripted text)");
-    const step = steps.shift();
-    if (step === undefined) return fauxAssistantMessage("(no scripted reply)");
-    return typeof step === "function" ? step(ids) : step;
+      return fauxAssistantMessage(text || "(no scripted text)");
+    throw new Error(`unexpected prompt: ${system.slice(0, 80)}`);
   };
   faux.setResponses(Array.from({ length: 10_000 }, () => dispatch));
 
@@ -79,12 +75,9 @@ export function fauxModels() {
     provider: "faux",
     coachModel: "coach",
     judgeModel: "judge",
-    /** Queues a case's script; `override` replaces it, for tests that feed a deliberately bad script. */
-    load(testCase: EvalCase, caseIds: Record<string, string>, override?: EvalCase["faux"]) {
-      const script = override ?? testCase.faux;
-      steps = [...(script?.chat ?? [])];
-      oneShot = script?.text ?? "";
-      ids = caseIds;
+    /** Sets a case's text; `override` replaces it, for tests that feed a deliberately bad one. */
+    load(testCase: EvalCase, override?: string) {
+      text = override ?? testCase.faux ?? "";
     },
   };
 }

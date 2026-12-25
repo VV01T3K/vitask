@@ -7,8 +7,8 @@ import type { WorkspaceStore } from "./store.ts";
 import type { CoachTasks } from "./tasks.ts";
 
 /**
- * What the coach's tools, tasks and operations share. The Harness and the conversations exist only after open, so
- * they are getters; nothing calls them before `CoachRuntime.open()` resolves.
+ * What the coach's tasks and operations share. The Harness and its conversation exist only after open, so they are
+ * getters; nothing calls them before `CoachRuntime.open()` resolves.
  */
 export type CoachDeps = {
   readonly store: WorkspaceStore;
@@ -23,8 +23,6 @@ export type CoachDeps = {
    */
   readonly beforeWork: () => Promise<void>;
   readonly harness: () => Harness;
-  /** The coach conversation the user chats with. */
-  readonly root: () => Conversation;
   /** An ownerless conversation that owns the coach's background tasks; it never runs a model. */
   readonly system: () => Conversation;
   readonly newId: (prefix: string) => string;

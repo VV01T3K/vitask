@@ -16,7 +16,7 @@ export type SuiteOptions = {
   /** Stop starting cases once the suite has spent this much. */
   readonly budgetUsd: number;
   readonly timeoutMs?: number;
-  readonly onStart?: (testCase: EvalCase, ids: Record<string, string>) => void;
+  readonly onStart?: (testCase: EvalCase) => void;
   readonly onResult?: (result: CaseResult) => void;
 };
 
@@ -117,7 +117,6 @@ async function evaluate(testCase: EvalCase, options: SuiteOptions): Promise<Case
     ...result,
     error: result.error === null ? null : redactAccount(result.error),
     failures: result.failures.map(redactAccount),
-    transcript: result.transcript.map(redactAccount),
   };
 }
 
@@ -133,19 +132,7 @@ async function grade(testCase: EvalCase, options: SuiteOptions): Promise<CaseRes
   const base = {
     id: testCase.id,
     category: testCase.category,
-    toolCalls: outcome.run?.toolCalls.map((c) => c.name) ?? [],
     text: outcome.run?.text ?? "",
-    transcript: (outcome.run?.entries ?? []).map((e) =>
-      [
-        `${e.role}:`,
-        e.toolName ?? "",
-        e.text,
-        ...e.toolCalls.map((c) => `-> ${c.name}(${JSON.stringify(c.args)})`),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .slice(0, 600),
-    ),
     inputTokens: turns.reduce((s, t) => s + t.inputTokens, 0),
     outputTokens: turns.reduce((s, t) => s + t.outputTokens, 0),
     costUsd: turns.reduce((s, t) => s + (t.costUsd ?? 0), 0),
@@ -210,9 +197,7 @@ export async function runSuite(
           status: "skipped",
           failures: [`budget of $${options.budgetUsd} spent`],
           judge: null,
-          toolCalls: [],
           text: "",
-          transcript: [],
           inputTokens: 0,
           outputTokens: 0,
           costUsd: 0,

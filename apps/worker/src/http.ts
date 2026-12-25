@@ -10,8 +10,6 @@ const STATUS: Record<ErrorCode, number> = {
   conflict: 409,
   no_active_session: 409,
   limit_reached: 409,
-  rate_limited: 429,
-  budget_exhausted: 429,
   internal: 500,
 };
 
@@ -36,11 +34,9 @@ export function errorBody(error: unknown): { status: number; body: ApiError } {
     };
   }
   if (error instanceof CoachError) {
-    const retry =
-      error.retryAfterMs === undefined ? {} : { retryAfterMs: Math.ceil(error.retryAfterMs) };
     return {
       status: STATUS[error.code],
-      body: { error: { code: error.code, message: error.message, ...retry } },
+      body: { error: { code: error.code, message: error.message } },
     };
   }
   console.error("unhandled error", error);
@@ -49,12 +45,7 @@ export function errorBody(error: unknown): { status: number; body: ApiError } {
 
 export function errorResponse(error: unknown): Response {
   const { status, body } = errorBody(error);
-  const retry = body.error.retryAfterMs;
-  return json(
-    body,
-    status,
-    retry === undefined ? {} : { "Retry-After": String(Math.ceil(retry / 1000)) },
-  );
+  return json(body, status);
 }
 
 export function apiError(code: ErrorCode, message: string): Response {

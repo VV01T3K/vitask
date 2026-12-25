@@ -1,10 +1,6 @@
 import type {
-  Approval,
-  ApprovalStatus,
   CareTimer,
-  FocusPlan,
   Hype,
-  MemoryFact,
   Nudge,
   Session,
   Task,
@@ -27,11 +23,7 @@ export class InMemoryWorkspaceStore implements WorkspaceStore {
   readonly #sessionTasks = new Map<string, SessionTasks>();
   readonly #nudges: Nudge[] = [];
   readonly #hypes = new Map<string, Hype>();
-  readonly #memory = new Map<string, MemoryFact>();
-  readonly #approvals = new Map<string, { approval: Approval; waitTaskId: number | null }>();
-  #plan: FocusPlan | undefined;
   readonly #turns: TurnLogEntry[] = [];
-  readonly #chats: number[] = [];
 
   async getMeta(key: string) {
     return this.#meta.get(key);
@@ -112,7 +104,7 @@ export class InMemoryWorkspaceStore implements WorkspaceStore {
   }
   async insertSession(session: Session) {
     this.#sessions.set(session.id, copy(session));
-    this.#sessionTasks.set(session.id, { guardTaskId: null, wrapUpTaskId: null, handoffAt: null });
+    this.#sessionTasks.set(session.id, { guardTaskId: null, wrapUpTaskId: null });
   }
   async updateSession(id: string, patch: SessionPatch) {
     const session = this.#sessions.get(id);
@@ -127,7 +119,7 @@ export class InMemoryWorkspaceStore implements WorkspaceStore {
   }
   async getSessionTasks(id: string) {
     return {
-      ...(this.#sessionTasks.get(id) ?? { guardTaskId: null, wrapUpTaskId: null, handoffAt: null }),
+      ...(this.#sessionTasks.get(id) ?? { guardTaskId: null, wrapUpTaskId: null }),
     };
   }
   async setSessionTasks(id: string, patch: Partial<SessionTasks>) {
@@ -169,58 +161,6 @@ export class InMemoryWorkspaceStore implements WorkspaceStore {
       .map(copy);
   }
 
-  async listMemory() {
-    return [...this.#memory.values()].sort((a, b) => a.createdAt - b.createdAt).map(copy);
-  }
-  async insertMemory(fact: MemoryFact) {
-    this.#memory.set(fact.id, copy(fact));
-  }
-  async deleteMemory(id: string) {
-    return this.#memory.delete(id);
-  }
-
-  async insertApproval(approval: Approval, waitTaskId: number | null) {
-    if (this.#approvals.has(approval.id)) return false;
-    this.#approvals.set(approval.id, { approval: copy(approval), waitTaskId });
-    return true;
-  }
-  async getApproval(id: string) {
-    const row = this.#approvals.get(id);
-    return row && copy(row.approval);
-  }
-  async getApprovalWaitTask(id: string) {
-    return this.#approvals.get(id)?.waitTaskId ?? null;
-  }
-  async setApprovalWaitTask(id: string, taskId: number) {
-    const row = this.#approvals.get(id);
-    if (row) row.waitTaskId = taskId;
-  }
-  async listApprovals(options: { status?: ApprovalStatus; limit: number }) {
-    return [...this.#approvals.values()]
-      .map((row) => row.approval)
-      .filter((a) => options.status === undefined || a.status === options.status)
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .slice(-options.limit)
-      .map(copy);
-  }
-  async transitionApproval(
-    id: string,
-    from: readonly ApprovalStatus[],
-    patch: { status: ApprovalStatus; decidedAt?: number; result?: string | null },
-  ) {
-    const row = this.#approvals.get(id);
-    if (!row || !from.includes(row.approval.status)) return undefined;
-    row.approval = { ...row.approval, ...patch };
-    return copy(row.approval);
-  }
-
-  async getPlan() {
-    return this.#plan && copy(this.#plan);
-  }
-  async setPlan(plan: FocusPlan) {
-    this.#plan = copy(plan);
-  }
-
   async insertTurn(turn: TurnLogEntry) {
     this.#turns.push(copy(turn));
   }
@@ -231,10 +171,5 @@ export class InMemoryWorkspaceStore implements WorkspaceStore {
     return this.#turns
       .filter((t) => t.at >= since)
       .reduce((sum, t) => sum + t.inputTokens + t.outputTokens, 0);
-  }
-
-  async recordChat(at: number, since: number) {
-    this.#chats.push(at);
-    return this.#chats.filter((t) => t >= since).length;
   }
 }

@@ -24,7 +24,7 @@ function money(usd: number | null): string {
   return usd < 0.01 ? `$${usd.toFixed(5)}` : `$${usd.toFixed(3)}`;
 }
 
-/** Every model request the coach made: what triggered it, what it cost, what it did. */
+/** Every model request the coach made: what triggered it, what it cost, how it ended. */
 export function ActivityDrawer({ onClose }: { onClose: () => void }) {
   const actions = useActions();
   const turns = useAppState(selectTurns);
@@ -106,24 +106,17 @@ export function ActivityDrawer({ onClose }: { onClose: () => void }) {
               <caption className="sr-only">Model requests, newest first</caption>
               <thead className="text-vitask-text-tertiary">
                 <tr className="border-vitask-border border-b">
-                  {[
-                    "time",
-                    "trigger",
-                    "model",
-                    "tokens in/out",
-                    "cost",
-                    "latency",
-                    "tools",
-                    "outcome",
-                  ].map((head) => (
-                    <th
-                      className="px-2 py-2 font-medium tracking-[0.06em] uppercase"
-                      key={head}
-                      scope="col"
-                    >
-                      {head}
-                    </th>
-                  ))}
+                  {["time", "trigger", "model", "tokens in/out", "cost", "latency", "outcome"].map(
+                    (head) => (
+                      <th
+                        className="px-2 py-2 font-medium tracking-[0.06em] uppercase"
+                        key={head}
+                        scope="col"
+                      >
+                        {head}
+                      </th>
+                    ),
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -155,9 +148,6 @@ export function ActivityDrawer({ onClose }: { onClose: () => void }) {
                     <td className="px-2 py-2 tabular-nums">{money(turn.costUsd)}</td>
                     <td className="px-2 py-2 tabular-nums">
                       {turn.latencyMs === null ? "—" : `${(turn.latencyMs / 1000).toFixed(2)} s`}
-                    </td>
-                    <td className="px-2 py-2">
-                      {turn.toolCalls.length === 0 ? "—" : turn.toolCalls.join(", ")}
                     </td>
                     <td
                       className={cx("px-2 py-2", OUTCOME_TONE[turn.outcome])}

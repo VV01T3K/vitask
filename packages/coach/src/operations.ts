@@ -53,7 +53,7 @@ async function isLive(deps: CoachDeps, id: number | null): Promise<boolean> {
 // ---------------------------------------------------------------------------------------------------------------
 // Tasks
 
-export type NewTask = CreateTaskBody;
+type NewTask = CreateTaskBody;
 
 async function nextOrder(deps: CoachDeps, parentId: string | null): Promise<number> {
   const siblings = (await deps.store.listTasks()).filter((task) => task.parentId === parentId);
@@ -61,12 +61,8 @@ async function nextOrder(deps: CoachDeps, parentId: string | null): Promise<numb
 }
 
 /** Checks a new task (or step) against the store; returns why it cannot be created, or undefined. */
-export async function taskProblem(
-  deps: CoachDeps,
-  input: NewTask,
-  extra = 1,
-): Promise<string | undefined> {
-  if ((await deps.store.countTasks()) + extra > LIMITS.tasksTotal) {
+async function taskProblem(deps: CoachDeps, input: NewTask): Promise<string | undefined> {
+  if ((await deps.store.countTasks()) >= LIMITS.tasksTotal) {
     return `A workspace holds at most ${LIMITS.tasksTotal} tasks.`;
   }
   if (input.parentId) {
@@ -76,8 +72,7 @@ export async function taskProblem(
     const steps = (await deps.store.listTasks()).filter(
       (task) => task.parentId === parent.id,
     ).length;
-    if (steps + extra > LIMITS.stepsPerTask)
-      return `A task has at most ${LIMITS.stepsPerTask} steps.`;
+    if (steps >= LIMITS.stepsPerTask) return `A task has at most ${LIMITS.stepsPerTask} steps.`;
   }
   return undefined;
 }
@@ -115,15 +110,11 @@ async function requireTask(deps: CoachDeps, id: string): Promise<Task> {
   return task;
 }
 
-/**
- * Updates a task. Completing it records `completedAt`; when the user does it directly (`hype`), the coach writes
- * a short celebration, once per task.
- */
+/** Updates a task. Completing it records `completedAt` and has the coach write a short celebration, once per task. */
 export async function updateTask(
   deps: CoachDeps,
   id: string,
   patch: UpdateTaskBody,
-  options: { hype: boolean },
 ): Promise<Task> {
   const before = await requireTask(deps, id);
   const now = deps.now();
@@ -136,7 +127,7 @@ export async function updateTask(
   });
   if (!task) throw new CoachError("not_found", `No task with id ${id}.`);
   deps.publish({ type: "task.upserted", task });
-  if (completing && options.hype) await startHype(deps, task);
+  if (completing) await startHype(deps, task);
   return task;
 }
 
@@ -212,15 +203,7 @@ function checkInterval(deps: CoachDeps, seconds: number | undefined): void {
   }
 }
 
-export async function createTimer(
-  deps: CoachDeps,
-  body: CreateTimerBody,
-  id?: string,
-): Promise<CareTimer> {
-  if (id !== undefined) {
-    const existing = await deps.store.getTimer(id);
-    if (existing) return existing;
-  }
+export async function createTimer(deps: CoachDeps, body: CreateTimerBody): Promise<CareTimer> {
   checkInterval(deps, body.intervalSeconds);
   if ((await deps.store.listTimers()).length >= LIMITS.timersTotal) {
     throw new CoachError(
@@ -230,7 +213,7 @@ export async function createTimer(
   }
   const now = deps.now();
   const timer: CareTimer = {
-    id: id ?? deps.newId("timer"),
+    id: deps.newId("timer"),
     label: body.label.trim(),
     purpose: body.purpose ?? "",
     instructions: body.instructions ?? "",
@@ -330,7 +313,7 @@ export async function startSession(deps: CoachDeps): Promise<Session> {
 }
 
 /**
- * Ends the active session: stops its timers and guard, expires waiting approvals, and starts the durable wrap-up.
+ * Ends the active session: stops its timers and guard, and starts the durable wrap-up.
  * Safe to race: only the caller that moves the session out of `active` does the work.
  */
 export async function endSession(
@@ -356,23 +339,8 @@ export async function endSession(
   }
   if (!options.fromGuard)
     await stopTask(deps, (await deps.store.getSessionTasks(session.id)).guardTaskId);
-  await expirePendingApprovals(deps, "The session ended before a decision.");
   await reconcile(deps);
   return session;
-}
-
-/** Marks every pending approval expired and wakes the tool calls waiting on them. */
-export async function expirePendingApprovals(deps: CoachDeps, result: string): Promise<void> {
-  for (const pending of await deps.store.listApprovals({ status: "pending", limit: 100 })) {
-    const approval = await deps.store.transitionApproval(pending.id, ["pending"], {
-      status: "expired",
-      decidedAt: deps.now(),
-      result,
-    });
-    if (!approval) continue;
-    deps.publish({ type: "approval.upserted", approval });
-    await stopTask(deps, await deps.store.getApprovalWaitTask(approval.id));
-  }
 }
 
 /**

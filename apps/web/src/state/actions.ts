@@ -1,6 +1,5 @@
 import {
   CareTimer,
-  ChatBody,
   CreateTaskBody,
   CreateTimerBody,
   Session,
@@ -8,21 +7,18 @@ import {
   Task,
   TurnLogResponse,
   UpdateTimerBody,
-  type ApprovalDecision,
   type CreateTimerBody as CreateTimerInput,
   type UpdateTimerBody as UpdateTimerInput,
 } from "@vitask/protocol";
 import { z } from "zod";
 
 import { toUiError, type http as httpFn } from "./api.ts";
-import type { LiveSocket } from "./socket.ts";
 import type { Store } from "./store.ts";
 import type { Op, OpResult, UiError } from "./types.ts";
 
 export type ActionDeps = {
   store: Store;
   http: typeof httpFn;
-  socket: Pick<LiveSocket, "request">;
   now: () => number;
   newId: () => string;
   /** Shows an error that has no inline place (a failed checkbox click, a failed delete). */
@@ -42,7 +38,7 @@ const NoContent = z.undefined();
 
 export type Actions = ReturnType<typeof createActions>;
 
-export function createActions({ store, http, socket, now, newId, notify }: ActionDeps) {
+export function createActions({ store, http, now, newId, notify }: ActionDeps) {
   const { dispatch } = store;
 
   /** Shows `op` at once, sends the request, then keeps the server's answer or rolls back. */
@@ -195,36 +191,6 @@ export function createActions({ store, http, socket, now, newId, notify }: Actio
     /** Resolves when the server has the debrief (or gave up waiting for it). */
     async endSession(): Promise<UiError | null> {
       return sessionRequest("/api/session/end");
-    },
-
-    async sendChat(text: string): Promise<UiError | null> {
-      const requestId = newId();
-      const parsed = ChatBody.safeParse({ text, requestId });
-      if (!parsed.success) return invalid(parsed.error);
-      dispatch({ type: "chat.begin", requestId, text: parsed.data.text });
-      try {
-        await socket.request({ type: "chat.send", requestId, text: parsed.data.text });
-        dispatch({ type: "chat.accepted", requestId });
-        return null;
-      } catch (error) {
-        const uiError = toUiError(error);
-        dispatch({ type: "chat.failed", requestId, error: uiError });
-        return uiError;
-      }
-    },
-
-    dismissChat(requestId: string) {
-      dispatch({ type: "chat.dismiss", requestId });
-    },
-
-    async decide(approvalId: string, decision: ApprovalDecision): Promise<void> {
-      dispatch({ type: "decision.begin", approvalId, decision });
-      try {
-        // The `approval.upserted` event that follows clears the pending state.
-        await socket.request({ type: "approval.decide", requestId: newId(), approvalId, decision });
-      } catch (error) {
-        dispatch({ type: "decision.failed", approvalId, error: toUiError(error) });
-      }
     },
 
     async loadTurns(): Promise<UiError | null> {

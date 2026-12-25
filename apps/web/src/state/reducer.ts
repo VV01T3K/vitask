@@ -1,14 +1,12 @@
 import type { ServerEvent, Snapshot } from "@vitask/protocol";
 
-import type { Action, OpResult, PendingChat, State } from "./types.ts";
+import type { Action, OpResult, State } from "./types.ts";
 
 export const initialState: State = {
   connection: { status: "connecting" },
   server: null,
   clockOffsetMs: 0,
   ops: [],
-  chats: [],
-  decisions: {},
   turns: [],
   turnsLoaded: false,
   firing: {},
@@ -37,28 +35,6 @@ function remove<T extends WithId>(list: T[], id: string): T[] {
   return list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list;
 }
 
-function lastEntryId(snapshot: Snapshot | null): number {
-  const entries = snapshot?.coach.entries ?? [];
-  return entries.length === 0 ? 0 : entries[entries.length - 1]!.id;
-}
-
-/** Pending chats whose user message is in the transcript are done. */
-function reconcileChats(chats: PendingChat[], snapshot: Snapshot): PendingChat[] {
-  if (chats.length === 0) return chats;
-  const userEntries = snapshot.coach.entries.filter((entry) => entry.role === "user");
-  const used = new Set<number>();
-  return chats.filter((chat) => {
-    if (chat.status === "failed") return true;
-    const match = userEntries.find(
-      (entry) =>
-        !used.has(entry.id) && entry.id > chat.afterEntryId && entry.text === chat.text.trim(),
-    );
-    if (!match) return true;
-    used.add(match.id);
-    return false;
-  });
-}
-
 function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
   switch (event.type) {
     case "task.upserted":
@@ -83,20 +59,6 @@ function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
       const others = server.hypes.filter((hype) => hype.taskId !== event.hype.taskId);
       return { ...server, hypes: [event.hype, ...others].slice(0, HYPES_KEPT) };
     }
-    case "approval.upserted":
-      return { ...server, approvals: upsert(server.approvals, event.approval) };
-    case "memory.updated":
-      return { ...server, memory: event.memory };
-    case "plan.updated":
-      return { ...server, plan: event.plan };
-    case "coach.entry":
-      if (event.entry.id <= lastEntryId(server)) return server;
-      return {
-        ...server,
-        coach: { ...server.coach, entries: [...server.coach.entries, event.entry] },
-      };
-    case "coach.live":
-      return { ...server, coach: { ...server.coach, live: event.live } };
     case "budget.updated":
       return { ...server, budget: event.budget };
     case "turn.logged":
@@ -124,21 +86,7 @@ function onSnapshot(state: State, snapshot: Snapshot): State {
   const firing = Object.fromEntries(
     Object.entries(state.firing).filter(([timerId]) => sessionActive && timerIds.has(timerId)),
   );
-  // A decision the server has already settled needs no spinner.
-  const decisions = Object.fromEntries(
-    Object.entries(state.decisions).filter(
-      ([id, pending]) =>
-        pending.error !== null ||
-        snapshot.approvals.some((approval) => approval.id === id && approval.status === "pending"),
-    ),
-  );
-  return {
-    ...state,
-    server: snapshot,
-    firing,
-    decisions,
-    chats: reconcileChats(state.chats, snapshot),
-  };
+  return { ...state, server: snapshot, firing };
 }
 
 function onEvent(state: State, event: ServerEvent): State {
@@ -150,10 +98,6 @@ function onEvent(state: State, event: ServerEvent): State {
   const server = applyEvent(state.server, event);
   let next: State = { ...state, server };
   switch (event.type) {
-    case "coach.entry":
-      if (event.entry.role === "user")
-        next = { ...next, chats: reconcileChats(next.chats, server) };
-      break;
     case "nudge":
       next = { ...next, firing: { ...next.firing, [event.nudge.timerId]: event.nudge } };
       break;
@@ -162,10 +106,6 @@ function onEvent(state: State, event: ServerEvent): State {
       break;
     case "session.updated":
       if (event.session.status !== "active") next = { ...next, firing: {} };
-      break;
-    case "approval.upserted":
-      if (event.approval.status !== "pending")
-        next = { ...next, decisions: withoutKey(next.decisions, event.approval.id) };
       break;
   }
   return next;
@@ -183,8 +123,7 @@ export function reduce(state: State, action: Action): State {
     case "message": {
       const { message } = action;
       if (message.type === "hello") return onSnapshot(state, message.snapshot);
-      if (message.type === "ack" || message.type === "error" || message.type === "pong")
-        return state; // answers belong to the socket's requests
+      if (message.type === "error" || message.type === "pong") return state;
       return onEvent(state, message);
     }
     case "op.begin":
@@ -197,50 +136,6 @@ export function reduce(state: State, action: Action): State {
       };
     case "op.rollback":
       return { ...state, ops: remove(state.ops, action.opId) };
-    case "chat.begin":
-      return {
-        ...state,
-        chats: [
-          ...state.chats,
-          {
-            requestId: action.requestId,
-            text: action.text,
-            afterEntryId: lastEntryId(state.server),
-            status: "sending",
-            error: null,
-          },
-        ],
-      };
-    case "chat.accepted":
-    case "chat.failed": {
-      const chats = state.chats.map((chat) =>
-        chat.requestId !== action.requestId
-          ? chat
-          : action.type === "chat.accepted"
-            ? { ...chat, status: "accepted" as const }
-            : { ...chat, status: "failed" as const, error: action.error },
-      );
-      // The user entry may have arrived before the acknowledgement.
-      return { ...state, chats: state.server ? reconcileChats(chats, state.server) : chats };
-    }
-    case "chat.dismiss":
-      return { ...state, chats: state.chats.filter((chat) => chat.requestId !== action.requestId) };
-    case "decision.begin":
-      return {
-        ...state,
-        decisions: {
-          ...state.decisions,
-          [action.approvalId]: { decision: action.decision, error: null },
-        },
-      };
-    case "decision.failed": {
-      const pending = state.decisions[action.approvalId];
-      if (!pending) return state;
-      return {
-        ...state,
-        decisions: { ...state.decisions, [action.approvalId]: { ...pending, error: action.error } },
-      };
-    }
     case "turns.loaded": {
       // Keep turns logged live after the request was sent.
       const known = new Set(action.turns.map((turn) => turn.id));

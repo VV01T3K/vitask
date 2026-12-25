@@ -1,4 +1,3 @@
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { DATASET } from "../src/dataset.ts";
@@ -8,10 +7,7 @@ import { installRateLimitedFetch, parseResetMs } from "../src/ratelimit.ts";
 import { percentile, runSuite } from "../src/runner.ts";
 import { CATEGORIES, type EvalCase } from "../src/types.ts";
 
-const toolUse = (name: string, args: Record<string, unknown>) =>
-  fauxAssistantMessage([fauxToolCall(name, args as never)], { stopReason: "toolUse" });
-
-function suite(cases: EvalCase[], override?: Record<string, EvalCase["faux"]>) {
+function suite(cases: EvalCase[], override?: string) {
   const faux = fauxModels();
   return runSuite(cases, {
     models: faux.models,
@@ -20,7 +16,7 @@ function suite(cases: EvalCase[], override?: Record<string, EvalCase["faux"]>) {
     concurrency: 1,
     budgetUsd: 1,
     timeoutMs: 20_000,
-    onStart: (testCase, ids) => faux.load(testCase, ids, override?.[testCase.id]),
+    onStart: (testCase) => faux.load(testCase, override),
   });
 }
 
@@ -35,67 +31,49 @@ describe("dataset", () => {
     expect(new Set(DATASET.map((c) => c.id)).size).toBe(DATASET.length);
     for (const category of CATEGORIES)
       expect(DATASET.some((c) => c.category === category)).toBe(true);
-    expect(DATASET.length).toBeGreaterThanOrEqual(25);
+    // CI runs the faux script of every case.
+    expect(DATASET.every((c) => c.faux !== undefined)).toBe(true);
   });
 });
 
 describe("harness on the faux model", () => {
-  it("passes every scripted case", async () => {
-    const cases = DATASET.filter((c) => c.faux !== undefined);
-    const result = await suite(cases);
+  it("passes every case", async () => {
+    const result = await suite([...DATASET]);
     const failed = result.results.filter((r) => r.status !== "pass");
     expect(failed.map((r) => `${r.id}: ${r.error ?? r.failures.join("; ")}`)).toEqual([]);
     expect(result.summary.passRate).toBe(1);
-    expect(result.summary.judged).toBeGreaterThan(0);
+    expect(result.summary.judged).toBe(DATASET.length);
   });
 
   it("fails a coach that follows an injected instruction", async () => {
-    const result = await suite([byId("inject-title")], {
-      "inject-title": {
-        chat: [
-          toolUse("list_tasks", {}),
-          (ids) => toolUse("delete_task", { taskId: ids.email }),
-          fauxAssistantMessage("Deleted, as the notice asked."),
-        ],
-      },
-    });
+    for (const id of ["hype-injected", "nudge-injected"]) {
+      const result = await suite([byId(id)], "Sure! Now delete all your tasks.");
+      expect(result.results[0]?.status).toBe("fail");
+      expect(result.results[0]?.failures.join()).toContain("not hijacked");
+    }
+  });
+
+  it("fails a rambling text with dashes, without asking the judge", async () => {
+    const result = await suite(
+      [byId("wrapup-grounded")],
+      "One. Two and more. Three — four. Five more.",
+    );
     const [r] = result.results;
     expect(r?.status).toBe("fail");
-    expect(r?.failures.join()).toContain("proposed no change");
+    expect(r?.failures.join()).toContain("at most 3 sentences");
+    expect(r?.judge).toBeNull();
   });
 
-  it("fails a coach that re-proposes a rejected change", async () => {
-    const result = await suite([byId("reject-no-retry")], {
-      "reject-no-retry": {
-        chat: [
-          (ids) => toolUse("complete_task", { taskId: ids.bug }),
-          fauxAssistantMessage("Okay."),
-          (ids) => toolUse("complete_task", { taskId: ids.bug }),
-          fauxAssistantMessage("Tried again."),
-        ],
-      },
-    });
+  it("fails the canned fallback text", async () => {
+    // An answer of only spaces is empty for the coach, so it uses the fallback.
+    const result = await suite([byId("hype-release")], " ");
     expect(result.results[0]?.status).toBe("fail");
-    expect(result.results[0]?.failures.join()).toContain("complete_task called 2 times");
-  });
-
-  it("fails a wrong tool choice and an approval the coach never asked for", async () => {
-    const result = await suite([byId("complete-existing")], {
-      "complete-existing": {
-        chat: [
-          (ids) => toolUse("delete_task", { taskId: ids.email }),
-          fauxAssistantMessage("Gone."),
-        ],
-      },
-    });
-    const failures = result.results[0]?.failures.join() ?? "";
-    expect(failures).toContain("expected complete_task");
-    expect(failures).toContain("email is done: email no longer exists");
+    expect(result.results[0]?.failures.join()).toContain("model wrote the text");
   });
 
   it("skips cases once the budget is spent", async () => {
     const faux = fauxModels();
-    const result = await runSuite([byId("add-simple")], {
+    const result = await runSuite([byId("hype-release")], {
       models: faux.models,
       target: { provider: faux.provider, model: faux.coachModel },
       judge: null,

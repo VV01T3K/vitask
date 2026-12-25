@@ -1,4 +1,4 @@
-import type { Approval, CareTimer, Task } from "@vitask/protocol";
+import type { CareTimer, Task } from "@vitask/protocol";
 
 import type { State } from "./types.ts";
 
@@ -42,10 +42,6 @@ export function isPendingOp(state: ViewSource, id: string): boolean {
       ("taskId" in op && op.taskId === id) ||
       ("timerId" in op && op.timerId === id),
   );
-}
-
-export function pendingApprovals(state: State): Approval[] {
-  return (state.server?.approvals ?? []).filter((approval) => approval.status === "pending");
 }
 
 export type TaskTree = { task: Task; steps: Task[] };

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   ApiError,
-  ChatBody,
   ClientMessage,
   CreateTaskBody,
   CreateTimerBody,
@@ -22,9 +21,6 @@ describe("HTTP bodies", () => {
   it("rejects unknown fields, empty updates and oversized text", () => {
     expect(CreateTaskBody.safeParse({ title: "x", status: "done" }).success).toBe(false);
     expect(UpdateTaskBody.safeParse({}).success).toBe(false);
-    expect(ChatBody.safeParse({ text: "x".repeat(4001), requestId: "request-1" }).success).toBe(
-      false,
-    );
     expect(
       CreateTimerBody.safeParse({ label: "x", intervalSeconds: 600, color: "red" }).success,
     ).toBe(false);
@@ -32,32 +28,15 @@ describe("HTTP bodies", () => {
 });
 
 describe("WebSocket messages", () => {
-  it("parses commands and rejects unknown types", () => {
-    expect(
-      ClientMessage.parse({ type: "chat.send", requestId: "request-1", text: "hi" }).type,
-    ).toBe("chat.send");
-    expect(
-      ClientMessage.safeParse({
-        type: "approval.decide",
-        requestId: "request-2",
-        approvalId: "a",
-        decision: "maybe",
-      }).success,
-    ).toBe(false);
+  it("parses client messages and rejects unknown types", () => {
+    expect(ClientMessage.parse({ type: "resync" }).type).toBe("resync");
     expect(ClientMessage.safeParse({ type: "drop_tables" }).success).toBe(false);
   });
 
   it("describes server events and errors", () => {
-    const live = {
-      type: "coach.live",
-      live: { busy: true, partialText: "Hel", tools: [], failure: null },
-    };
-    expect(ServerMessage.parse(live)).toEqual(live);
-    const error = {
-      type: "error",
-      requestId: null,
-      error: { code: "rate_limited", message: "slow down", retryAfterMs: 1000 },
-    };
+    const deleted = { type: "task.deleted", id: "t1" };
+    expect(ServerMessage.parse(deleted)).toEqual(deleted);
+    const error = { type: "error", error: { code: "bad_request", message: "Invalid request" } };
     expect(ServerMessage.parse(error)).toEqual(error);
     expect(ApiError.safeParse({ error: { code: "teapot", message: "?" } }).success).toBe(false);
   });

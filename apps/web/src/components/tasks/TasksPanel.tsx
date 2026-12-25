@@ -42,7 +42,7 @@ export function TasksPanel() {
       <ul className="flex flex-col gap-0.5">
         {open.length === 0 && done.length === 0 ? (
           <li className="font-vitask-mono text-vitask-text-tertiary px-3 py-8 text-center text-[13px]">
-            // no tasks. type something above, or ask the coach.
+            // no tasks. type something above.
           </li>
         ) : null}
         {open.map(({ task, steps }) => (
