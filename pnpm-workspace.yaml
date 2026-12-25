@@ -4,6 +4,7 @@ packages:
 
 catalog:
   "@better-auth/passkey": 1.7.31
+  "@effect/platform-bun": 4.2.1
   "@effect/platform-node": 4.2.1
   "@effect/sql-sqlite-do": 4.2.1
   "@effect/sql-sqlite-node": 4.2.1
@@ -21,6 +22,7 @@ catalogMode: prefer
 overrides:
   vite@*: "catalog:"
 onlyBuiltDependencies:
+  - bun
   - esbuild
   - lightningcss
   - workerd

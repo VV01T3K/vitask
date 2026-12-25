@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "mkdir -p public && alchemy dev --stage dev",
+    "dev": "mkdir -p public && bun run alchemy dev --stage dev",
     "bundle": "esbuild src/index.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser --external:cloudflare:* --external:node:* --loader:.sql=text --outfile=dist/worker.js",
     "test": "vp test run",
     "check": "vp check",
@@ -20,10 +20,12 @@
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@cloudflare/workers-types": "5.20261217.1",
+    "@effect/platform-bun": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@types/node": "catalog:",
     "alchemy": "2.0.0-beta.88",
+    "bun": "1.5.0",
     "esbuild": "0.28.2",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
