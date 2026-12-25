@@ -4,10 +4,15 @@ packages:
 
 catalog:
   "@better-auth/passkey": 1.7.31
+  "@effect/platform-node": 4.2.1
+  "@effect/sql-sqlite-do": 4.2.1
+  "@effect/sql-sqlite-node": 4.2.1
   "@fontsource-variable/geist": ^5.2.8
   "@fontsource-variable/geist-mono": ^5.2.7
+  "@tanstack/ai": 1.16.0
   "@types/node": ^24
   better-auth: 1.7.31
+  effect: 4.2.1
   typescript: ^6
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vite-plus: 1.11.1
@@ -19,7 +24,3 @@ onlyBuiltDependencies:
   - esbuild
   - lightningcss
   - workerd
-# Neither needs its install script; listed so pnpm stops asking.
-ignoredBuiltDependencies:
-  - "@google/genai"
-  - protobufjs

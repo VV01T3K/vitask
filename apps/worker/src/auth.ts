@@ -95,7 +95,7 @@ export function authOptions(settings: AuthSettings, database: BetterAuthOptions[
     },
     rateLimit: {
       enabled: true,
-      // Per-isolate memory would not limit anything across Workers isolates or celld nodes.
+      // Per-isolate memory would not limit anything across Workers isolates.
       storage: "database",
       window: 60,
       max: 100,
@@ -105,7 +105,7 @@ export function authOptions(settings: AuthSettings, database: BetterAuthOptions[
     },
     advanced: {
       useSecureCookies: app.protocol === "https:",
-      ipAddress: { ipAddressHeaders: ["cf-connecting-ip", "x-real-ip"] },
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
     },
     telemetry: { enabled: false },
   } satisfies BetterAuthOptions;

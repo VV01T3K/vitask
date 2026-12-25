@@ -13,16 +13,16 @@ describe("origin check", () => {
     });
 
   it("allows same origin, configured origins and non-browser clients", () => {
-    expect(originAllowed(post("https://app.test"), undefined)).toBe(true);
+    expect(originAllowed(post("https://app.test"), [])).toBe(true);
     expect(
-      originAllowed(post("http://localhost:5173"), "http://localhost:5173, https://x.test"),
+      originAllowed(post("http://localhost:5173"), ["http://localhost:5173", "https://x.test"]),
     ).toBe(true);
-    expect(originAllowed(post(), undefined)).toBe(true);
+    expect(originAllowed(post(), [])).toBe(true);
   });
 
   it("refuses foreign origins", () => {
-    expect(originAllowed(post("https://evil.test"), undefined)).toBe(false);
-    expect(originAllowed(post("https://evil.test"), "")).toBe(false);
-    expect(originAllowed(post(undefined, "cross-site"), undefined)).toBe(false);
+    expect(originAllowed(post("https://evil.test"), [])).toBe(false);
+    expect(originAllowed(post("https://evil.test"), ["https://app.example"])).toBe(false);
+    expect(originAllowed(post(undefined, "cross-site"), [])).toBe(false);
   });
 });

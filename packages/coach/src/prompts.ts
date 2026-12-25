@@ -36,12 +36,12 @@ export function wrapUpPrompt(input: {
   focusMinutes: number;
   completed: string[];
   stillOpen: string[];
-  nudges: { timer: string; message: string }[];
+  breaks: string[];
 }): string {
   return `Session data:\n${userData("session", {
     focusMinutes: input.focusMinutes,
     completedTasks: input.completed,
     openTasks: input.stillOpen.slice(0, 10),
-    breaks: input.nudges.map((nudge) => nudge.timer),
+    breaks: input.breaks,
   })}\nWrite the debrief.`;
 }

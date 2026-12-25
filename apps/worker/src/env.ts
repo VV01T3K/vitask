@@ -1,92 +1,96 @@
-import {
-  createModels,
-  InMemoryCredentialStore,
-  type Models,
-  type Provider,
-} from "@earendil-works/pi-ai";
-import { groqProvider } from "@earendil-works/pi-ai/providers/groq";
-import { DEFAULT_CONFIG, type CoachConfig } from "@vitask/coach";
+import { DEFAULT_SETTINGS, GROQ_MODELS, groq } from "@vitask/coach";
+import * as Config from "effect/Config";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 
 import type { AuthSettings } from "./auth.ts";
 import type { WorkspaceObject } from "./workspace-object.ts";
 
+/** What the host binds: alchemy.run.ts on Cloudflare and in development, deploy/wrangler.jsonc in the container. */
 export interface Env {
   readonly WORKSPACE: DurableObjectNamespace<WorkspaceObject>;
-  readonly ASSETS?: Fetcher;
+  /** The built web app. */
+  readonly ASSETS: Fetcher;
   /** Accounts, sessions, passkeys and auth rate limits (Better Auth). Workspace data stays in WORKSPACE. */
   readonly DB: D1Database;
-  readonly COOKIE_SECRET?: string;
   /** The app's public URL (origin), e.g. https://vitask.example.com. Passkeys are bound to its hostname. */
-  readonly BETTER_AUTH_URL?: string;
-  readonly BETTER_AUTH_SECRET?: string;
-  /** "apply": the Worker applies migrations/ to DB itself. Development on celld only (src/dev-migrations.ts). */
-  readonly D1_DEV_MIGRATIONS?: string;
-  /** Comma-separated extra origins allowed to call the API, for a UI dev server on another port. */
-  readonly ALLOWED_ORIGINS?: string;
-  readonly COACH_PROVIDER?: string;
+  readonly BETTER_AUTH_URL: string;
+  readonly BETTER_AUTH_SECRET: string;
+  readonly COOKIE_SECRET: string;
+  readonly GROQ_API_KEY: string;
+  /** Another address for Groq's API, for a stand-in server in tests. */
+  readonly GROQ_BASE_URL?: string;
   readonly COACH_MODEL?: string;
   readonly DAILY_TOKEN_BUDGET?: string;
   readonly MAX_SESSION_MINUTES?: string;
   readonly MIN_TIMER_INTERVAL_SECONDS?: string;
-  readonly GROQ_API_KEY?: string;
+  /** Comma-separated extra origins allowed to call the API, for a UI dev server on another port. */
+  readonly ALLOWED_ORIGINS?: string;
+  /** "apply": the Worker applies migrations/ to DB itself, because workerd alone does not (src/d1-migrations.ts). */
+  readonly D1_MIGRATIONS?: string;
 }
 
-/** Providers this Worker bundles, with the variable that holds each key. Add one here to make it selectable. */
-const PROVIDERS: Record<string, { create: () => Provider; keyVar: keyof Env }> = {
-  groq: { create: groqProvider, keyVar: "GROQ_API_KEY" },
-};
-
-function positive(value: string | undefined, fallback: number): number {
-  if (value === undefined || value.trim() === "") return fallback;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) throw new Error(`Invalid numeric variable: ${value}`);
-  return parsed;
-}
-
-export function extraOrigins(env: Env): string[] {
-  return (env.ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean);
-}
-
-/** The auth settings, or the names of the missing variables. */
-export function authSettingsFromEnv(env: Env): AuthSettings | { missing: string[] } {
-  const required = ["BETTER_AUTH_URL", "BETTER_AUTH_SECRET", "COOKIE_SECRET"] as const;
-  const missing = required.filter((name) => !env[name]);
-  if (missing.length > 0) return { missing };
-  return {
-    appUrl: env.BETTER_AUTH_URL!,
-    secret: env.BETTER_AUTH_SECRET!,
-    cookieSecret: env.COOKIE_SECRET!,
-    extraOrigins: extraOrigins(env),
-  };
-}
-
-export function configFromEnv(env: Env): CoachConfig {
-  return {
-    ...DEFAULT_CONFIG,
-    provider: env.COACH_PROVIDER || DEFAULT_CONFIG.provider,
-    model: env.COACH_MODEL || DEFAULT_CONFIG.model,
-    dailyTokenBudget: positive(env.DAILY_TOKEN_BUDGET, DEFAULT_CONFIG.dailyTokenBudget),
-    maxSessionMs: positive(env.MAX_SESSION_MINUTES, DEFAULT_CONFIG.maxSessionMs / 60_000) * 60_000,
-    minTimerIntervalSeconds: positive(
-      env.MIN_TIMER_INTERVAL_SECONDS,
-      DEFAULT_CONFIG.minTimerIntervalSeconds,
+/** Reads a config from the bindings; an empty variable counts as not set. */
+const read = <A>(env: Env, config: Config.Config<A>) =>
+  config.parse(
+    ConfigProvider.fromEnvRecord(
+      Object.fromEntries(
+        Object.entries(env).filter((entry): entry is [string, string] => {
+          return typeof entry[1] === "string" && entry[1] !== "";
+        }),
+      ),
     ),
-  };
-}
+  );
 
-/** pi-ai models with the configured provider; Workers have no `process.env`, so the key goes in a credential store. */
-export async function modelsFromEnv(env: Env, config: CoachConfig): Promise<Models> {
-  const entry = PROVIDERS[config.provider];
-  if (!entry) throw new Error(`Unsupported COACH_PROVIDER "${config.provider}"`);
-  const credentials = new InMemoryCredentialStore();
-  const key = env[entry.keyVar];
-  if (typeof key === "string" && key !== "") {
-    await credentials.modify(config.provider, async () => ({ type: "api_key", key }));
-  }
-  const models = createModels({ credentials });
-  models.setProvider(entry.create());
-  return models;
-}
+const secret = (name: string) => Config.map(Config.Redacted(name), Redacted.value);
+const count = (name: string, fallback: number) =>
+  Config.Int(name).pipe(
+    Config.withDefault(fallback),
+    Config.map((value) => Math.max(0, value)),
+  );
+
+const Origins = Config.String("ALLOWED_ORIGINS").pipe(
+  Config.withDefault(""),
+  Config.map((list) =>
+    list
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter((origin) => origin !== ""),
+  ),
+);
+
+const Auth: Config.Config<AuthSettings> = Config.all({
+  appUrl: Config.URL("BETTER_AUTH_URL").pipe(Config.map((url) => url.origin)),
+  secret: secret("BETTER_AUTH_SECRET"),
+  cookieSecret: secret("COOKIE_SECRET"),
+  extraOrigins: Origins,
+});
+
+export const authSettings = (env: Env) => read(env, Auth);
+
+const Coaching = Config.all({
+  settings: Config.all({
+    dailyTokenBudget: count("DAILY_TOKEN_BUDGET", DEFAULT_SETTINGS.dailyTokenBudget),
+    maxSessionMs: count("MAX_SESSION_MINUTES", DEFAULT_SETTINGS.maxSessionMs / 60_000).pipe(
+      Config.map((minutes) => minutes * 60_000),
+    ),
+    minTimerIntervalSeconds: count(
+      "MIN_TIMER_INTERVAL_SECONDS",
+      DEFAULT_SETTINGS.minTimerIntervalSeconds,
+    ),
+    modelTimeoutMs: Config.succeed(DEFAULT_SETTINGS.modelTimeoutMs),
+  }),
+  model: Config.all({
+    model: Config.schema(Schema.Literals(GROQ_MODELS), "COACH_MODEL").pipe(
+      Config.withDefault("openai/gpt-oss-120b" as const),
+    ),
+    apiKey: secret("GROQ_API_KEY"),
+    baseUrl: Config.String("GROQ_BASE_URL").pipe(Config.withDefault("")),
+  }),
+});
+
+/** The coach's limits and its model, as this deployment sets them. */
+export const coaching = (env: Env) =>
+  read(env, Coaching).pipe(Effect.map(({ settings, model }) => ({ settings, model: groq(model) })));

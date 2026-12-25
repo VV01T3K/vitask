@@ -1,112 +1,26 @@
 #!/usr/bin/env node
-// End-to-end check of the Worker on `celld dev`, over real HTTP and WebSockets, with a real model.
-// Usage: vpr test:integration   (needs celld on PATH or ~/.local/bin, and GROQ_API_KEY in apps/worker/.dev.vars or the env)
-import { spawn } from "node:child_process";
-import {
-  appendFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+// End-to-end check of the Worker over real HTTP and WebSockets, on `alchemy dev` or in the self-hosting container:
+//   vpr --filter @vitask/worker test:integration            (after `vpr build`; needs no key)
+//   vpr --filter @vitask/worker test:integration:container  (needs Docker)
+// The server is killed in the middle, and the coach has to finish its work after the restart from its alarms alone.
+import { createHost, sleep, standInForGroq } from "./hosts.mjs";
 
-const workerDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const celld =
-  process.env.CELLD ??
-  (existsSync(join(homedir(), ".local/bin/celld")) ? join(homedir(), ".local/bin/celld") : "celld");
-const port = 20_000 + Math.floor(Math.random() * 20_000);
-const base = `http://127.0.0.1:${port}`;
-const origin = base;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const results = [];
-let child;
-
-// ------------------------------------------------------------------------------------------------------------
-// A throwaway project: the real wrangler.jsonc with absolute paths and short test intervals, so `--clean` wipes
-// only this run's state.
-const project = mkdtempSync(join(tmpdir(), "vitask-it-"));
-const config = JSON.parse(
-  readFileSync(join(workerDir, "wrangler.jsonc"), "utf8")
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("//"))
-    .join("\n")
-    .replace(/,(\s*[}\]])/g, "$1"), // JSONC trailing commas
-);
-delete config.$schema;
-// celld wants `main` inside the project: link the sources in (esbuild resolves packages from their real path) and
-// copy the asset directory (the web build, if there is one), since celld refuses symlinked assets.
-symlinkSync(join(workerDir, "src"), join(project, "src"));
-symlinkSync(join(workerDir, "migrations"), join(project, "migrations"));
-if (existsSync(join(workerDir, "public")))
-  cpSync(join(workerDir, "public"), join(project, "public"), { recursive: true });
-else mkdirSync(join(project, "public"));
-Object.assign(config.vars, {
-  MIN_TIMER_INTERVAL_SECONDS: "2",
-  BETTER_AUTH_URL: origin,
-  // celld dev cannot run `celld d1 migrations apply` (src/dev-migrations.ts).
-  D1_DEV_MIGRATIONS: "apply",
+const hostName = process.argv[2] ?? "alchemy";
+const MODEL_DELAY_MS = 3_000;
+const groq = await standInForGroq({
+  answer: () => "Written by the model.",
+  delayMs: MODEL_DELAY_MS,
 });
-writeFileSync(join(project, "wrangler.jsonc"), JSON.stringify(config, null, 2));
-if (existsSync(join(workerDir, ".dev.vars"))) {
-  symlinkSync(join(workerDir, ".dev.vars"), join(project, ".dev.vars")); // never copy the key
-} else if (process.env.GROQ_API_KEY) {
-  writeFileSync(join(project, ".dev.vars"), `GROQ_API_KEY=${process.env.GROQ_API_KEY}\n`, {
-    mode: 0o600,
-  });
-} else {
-  console.error("No GROQ_API_KEY: put it in apps/worker/.dev.vars or the environment.");
-  process.exit(2);
-}
-
-async function startCelld(clean) {
-  const args = [
-    "dev",
-    project,
-    "--port",
-    String(port),
-    "--no-watch",
-    ...(clean ? ["--clean"] : []),
-  ];
-  child = spawn(celld, args, {
-    cwd: project,
-    detached: true, // its own process group, so a kill reaches every child
-    stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      CELLD_ESBUILD: join(workerDir, "node_modules/.bin/esbuild"),
-      NO_COLOR: "1",
-    },
-  });
-  let log = "";
-  const record = (data) => {
-    log += data;
-    // CELLD_LOG=<file> keeps celld's output (with --logs) for debugging a failed run.
-    if (process.env.CELLD_LOG) appendFileSync(process.env.CELLD_LOG, data);
-  };
-  child.stdout.on("data", record);
-  child.stderr.on("data", record);
-  for (let i = 0; i < 120; i++) {
-    try {
-      if ((await fetch(`${base}/api/health`)).ok) return;
-    } catch {}
-    await sleep(250);
-  }
-  throw new Error(`celld did not start:\n${log}`);
-}
-
-function killCelld() {
-  if (!child || child.exitCode !== null) return;
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {}
-}
+// The container reaches only public addresses, so there the real Groq refuses this key and the coach's own texts are
+// used instead.
+const host = await createHost(hostName, {
+  GROQ_API_KEY: "not-a-key",
+  MIN_TIMER_INTERVAL_SECONDS: "2",
+  ...(hostName === "alchemy" ? { GROQ_BASE_URL: groq.url } : {}),
+});
+const source = hostName === "alchemy" ? "ai" : "fallback";
+const { base } = host;
+const results = [];
 
 class Client {
   jar = new Map();
@@ -117,7 +31,7 @@ class Client {
     const response = await fetch(`${base}${path}`, {
       method,
       headers: {
-        Origin: origin,
+        Origin: base,
         ...(this.cookie ? { Cookie: this.cookie } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...headers,
@@ -132,54 +46,50 @@ class Client {
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
+  async ok(method, path, body) {
+    const answer = await this.request(method, path, body);
+    assert(answer.status < 300, `${method} ${path}: ${JSON.stringify(answer)}`);
+    return answer.body;
+  }
+  snapshot() {
+    return this.ok("GET", "/api/snapshot");
+  }
+  /** Leaves one timer on, so that the nudges are easy to count. */
+  async onlyTimer(intervalSeconds) {
+    for (const timer of (await this.snapshot()).timers)
+      await this.ok("PATCH", `/api/timers/${timer.id}`, { enabled: false });
+    const { id } = await this.ok("POST", "/api/timers", { label: "Stretch", intervalSeconds });
+    await this.ok("POST", "/api/session/start");
+    return (await this.snapshot()).timers.find((timer) => timer.id === id);
+  }
   socket() {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/ws?protocol=2`, {
-      headers: { Cookie: this.cookie, Origin: origin },
+    const ws = new WebSocket(`${base.replace("http", "ws")}/api/ws?protocol=2`, {
+      headers: { Cookie: this.cookie, Origin: base },
     });
     const messages = [];
-    const waiters = [];
-    ws.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      messages.push(message);
-      // A copy: resolving a waiter removes it from the list.
-      for (const waiter of waiters.slice()) if (waiter.match(message)) waiter.resolve(message);
-    };
-    const next = (match, timeoutMs = 30_000) => {
-      const found = messages.find(match);
-      if (found) return Promise.resolve(found);
-      return new Promise((resolve, reject) => {
-        const waiter = {
-          match,
-          resolve: (m) => (
-            clearTimeout(timer),
-            waiters.splice(waiters.indexOf(waiter), 1),
-            resolve(m)
-          ),
-        };
-        const timer = setTimeout(
-          () => reject(new Error("timed out waiting for a WebSocket message")),
-          timeoutMs,
-        );
-        waiters.push(waiter);
-      });
-    };
+    ws.onmessage = (event) => messages.push(JSON.parse(event.data));
     return {
-      ws,
-      messages,
-      next,
-      opened: new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j))),
+      close: () => ws.close(),
+      async next(what, match) {
+        for (let waited = 0; waited < 15_000; waited += 50) {
+          const found = messages.find(match);
+          if (found) return found;
+          await sleep(50);
+        }
+        throw new Error(`No ${what} on the WebSocket: ${JSON.stringify(messages)}`);
+      },
     };
   }
 }
 
-async function check(name, fn) {
+async function check(name, run) {
   const started = Date.now();
   try {
-    const detail = await fn();
-    results.push({ name, ok: true });
+    const detail = await run();
+    results.push(true);
     console.log(`PASS ${name} (${Date.now() - started} ms)${detail ? ` - ${detail}` : ""}`);
   } catch (error) {
-    results.push({ name, ok: false });
+    results.push(false);
     console.log(`FAIL ${name}: ${error?.stack ?? error}`);
   }
 }
@@ -189,34 +99,41 @@ function assert(condition, message) {
 }
 
 try {
-  await startCelld(true);
+  const launched = Date.now();
+  await host.start();
+  console.log(`${hostName} up in ${Date.now() - launched} ms`);
   const alice = new Client();
   const bob = new Client();
+  const carol = new Client();
+
+  await check("the web app is served, also at its own routes", async () => {
+    for (const path of ["/", "/dashboard"]) {
+      const response = await fetch(base + path, { headers: { "Sec-Fetch-Mode": "navigate" } });
+      const html = await response.text();
+      assert(
+        response.status === 200 && html.includes('id="root"'),
+        `${path}: ${response.status} ${html.slice(0, 200)} (run \`vpr build\` first)`,
+      );
+      const script = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
+      const asset = await fetch(base + script);
+      assert(asset.ok && /javascript/.test(asset.headers.get("content-type")), `asset ${script}`);
+    }
+  });
 
   await check("two cookies get isolated workspaces", async () => {
-    await alice.request("GET", "/api/snapshot");
-    await bob.request("GET", "/api/snapshot");
-    assert(
-      alice.cookie && bob.cookie && alice.cookie !== bob.cookie,
-      "expected two different cookies",
-    );
-    const created = await alice.request("POST", "/api/tasks", { title: "Alice only" });
-    assert(created.status === 201, `create failed: ${JSON.stringify(created)}`);
-    const a = await alice.request("GET", "/api/snapshot");
-    const b = await bob.request("GET", "/api/snapshot");
-    assert(
-      a.body.tasks.some((t) => t.title === "Alice only"),
-      "alice should see her task",
-    );
-    assert(!b.body.tasks.some((t) => t.title === "Alice only"), "bob must not see alice's task");
+    await Promise.all([alice.snapshot(), bob.snapshot(), carol.snapshot()]);
+    assert(alice.cookie && alice.cookie !== bob.cookie, "expected two different cookies");
+    await alice.ok("POST", "/api/tasks", { title: "Alice only" });
+    const has = async (client) =>
+      (await client.snapshot()).tasks.some((task) => task.title === "Alice only");
+    assert(await has(alice), "alice should see her task");
+    assert(!(await has(bob)), "bob must not see alice's task");
   });
 
   await check("auth endpoints answer and refuse foreign origins", async () => {
-    const session = await alice.request("GET", "/api/auth/get-session");
-    assert(session.status === 200 && session.body === null, JSON.stringify(session));
-    const options = await alice.request("GET", "/api/auth/passkey/generate-authenticate-options");
-    assert(options.status === 200 && options.body.challenge, JSON.stringify(options));
-    assert(options.body.rpId === new URL(origin).hostname, `rpId ${options.body.rpId}`);
+    assert((await alice.ok("GET", "/api/auth/get-session")) === null, "nobody is signed in");
+    const options = await alice.ok("GET", "/api/auth/passkey/generate-authenticate-options");
+    assert(options.challenge && options.rpId === "localhost", JSON.stringify(options));
     const foreign = await alice.request(
       "POST",
       "/api/auth/sign-out",
@@ -224,135 +141,102 @@ try {
       { Origin: "https://evil.example" },
     );
     assert(foreign.status === 403, `foreign origin: ${JSON.stringify(foreign)}`);
-    return `rpId ${options.body.rpId}`;
   });
 
-  await check("foreign origins and bad input are refused", async () => {
-    const foreign = await alice.request(
-      "POST",
-      "/api/tasks",
-      { title: "x" },
-      { Origin: "https://evil.example" },
-    );
-    assert(
-      foreign.status === 403 && foreign.body.error.code === "forbidden_origin",
-      JSON.stringify(foreign),
-    );
-    const invalid = await alice.request("POST", "/api/tasks", { title: "", hack: true });
-    assert(
-      invalid.status === 400 && invalid.body.error.code === "bad_request",
-      JSON.stringify(invalid),
-    );
+  await check("foreign origins, bad input and unknown endpoints are refused", async () => {
+    const refused = async (status, code, ...request) => {
+      const answer = await alice.request(...request);
+      assert(answer.status === status && answer.body.error.code === code, JSON.stringify(answer));
+    };
+    const foreign = { Origin: "https://evil.example" };
+    await refused(403, "forbidden_origin", "POST", "/api/tasks", { title: "x" }, foreign);
+    await refused(400, "bad_request", "POST", "/api/tasks", { title: "", hack: true });
+    await refused(400, "bad_request", "GET", "/api/ws");
+    await refused(404, "not_found", "GET", "/api/nope");
   });
 
   const socket = alice.socket();
-  await check("a task added over HTTP shows up on the WebSocket", async () => {
-    await socket.opened;
-    const hello = await socket.next((m) => m.type === "hello");
+  await check("changes and the coach's texts arrive on the WebSocket", async () => {
+    const { snapshot } = await socket.next("hello", (m) => m.type === "hello");
     assert(
-      hello.snapshot.tasks.some((t) => t.title === "Alice only"),
+      snapshot.tasks.some((task) => task.title === "Alice only"),
       "hello carries the snapshot",
     );
-    await alice.request("POST", "/api/tasks", { title: "Pushed live" });
-    await socket.next((m) => m.type === "task.upserted" && m.task.title === "Pushed live", 10_000);
+    const task = await alice.ok("POST", "/api/tasks", { title: "Pushed live" });
+    await socket.next("task", (m) => m.type === "task.upserted" && m.task.id === task.id);
+    await alice.ok("POST", `/api/tasks/${task.id}/complete`);
+    const { hype } = await socket.next("hype", (m) => m.type === "hype" && m.hype.message);
+    const { turn } = await socket.next("turn", (m) => m.type === "turn.logged");
+    assert(hype.taskId === task.id && hype.source === source, JSON.stringify(hype));
+    assert(turn.outcome === (source === "ai" ? "ok" : "error"), JSON.stringify(turn));
+    return `${hype.source}: ${hype.message}`;
   });
+  socket.close();
 
-  await check("completing a task brings a hype from the real model", async () => {
-    const { body: task } = await alice.request("POST", "/api/tasks", {
-      title: "Write the integration check",
+  // Around the kill: bob's nudge falls due while the server is down and carol's after it is back. Alice's celebration
+  // is being written at that moment (on alchemy, where the stand-in is slow enough to be sure of it).
+  const [bobTimer, carolTimer] = await Promise.all([bob.onlyTimer(5), carol.onlyTimer(20)]);
+  const task = await alice.ok("POST", "/api/tasks", { title: "Survive a crash" });
+  await alice.ok("POST", `/api/tasks/${task.id}/complete`);
+  const taskHypes = async () =>
+    (await alice.snapshot()).hypes.filter((hype) => hype.taskId === task.id);
+  if (source === "ai")
+    assert((await taskHypes())[0].message === null, "the server must die before the model answers");
+  host.kill();
+  await sleep(Math.max(0, bobTimer.nextFireAt + 1_000 - Date.now()));
+  await check("the killed server is really down", async () => {
+    const down = await fetch(`${base}/api/health`).then(
+      () => false,
+      () => true,
+    );
+    assert(down, "still serving after the kill");
+  });
+  await host.start();
+  // Nobody asks for these workspaces until everything must be there: only their alarms may wake them.
+  await sleep(Math.max(carolTimer.nextFireAt, Date.now()) + MODEL_DELAY_MS + 5_000 - Date.now());
+  const firstTouch = Date.now();
+  const written = async (client, trigger, runId) => {
+    const { turns } = await client.ok("GET", "/api/turns");
+    const run = turns.filter((turn) => turn.trigger === trigger && turn.runId === runId);
+    assert(run.length === 1, `${runId} logged ${run.length} times: ${JSON.stringify(turns)}`);
+    assert(run[0].at < firstTouch, `${runId} was only written once a request woke the object`);
+    return run[0].at;
+  };
+  await check("a text the crash interrupted is written after the restart, once", async () => {
+    const hypes = await taskHypes();
+    assert(hypes.length === 1 && hypes[0].message, JSON.stringify(hypes));
+    await written(alice, "hype", `hype:${task.id}`);
+  });
+  for (const [name, client, timer] of [
+    ["a nudge that fell due while the server was down still comes, once", bob, bobTimer],
+    ["a nudge that falls due after the restart comes on time, once", carol, carolTimer],
+  ])
+    await check(name, async () => {
+      const at = timer.nextFireAt;
+      const nudges = (await client.snapshot()).nudges.filter((nudge) => nudge.firedAt === at);
+      assert(nudges.length === 1, JSON.stringify(nudges));
+      const writtenAt = await written(client, "nudge", `nudge:${timer.id}:${at}`);
+      return `${writtenAt - at} ms after it was due`;
     });
-    const done = await alice.request("POST", `/api/tasks/${task.id}/complete`);
-    assert(done.status === 200 && done.body.status === "done", JSON.stringify(done));
-    const { hype } = await socket.next(
-      (m) => m.type === "hype" && m.hype.taskId === task.id && m.hype.message,
-      40_000,
-    );
-    const { turn } = await socket.next((m) => m.type === "turn.logged", 10_000);
-    assert(
-      hype.source === "ai" && turn.trigger === "hype" && turn.outcome === "ok",
-      JSON.stringify({ hype, turn }),
-    );
-    return `${turn.inputTokens + turn.outputTokens} tokens: ${JSON.stringify(hype.message)}`;
-  });
-  socket.ws.close();
 
-  let fireAt;
-  await check("a care-timer nudge fires with no socket connected", async () => {
-    const snap = await bob.request("GET", "/api/snapshot");
-    for (const timer of snap.body.timers)
-      await bob.request("PATCH", `/api/timers/${timer.id}`, { enabled: false });
-    const timer = await bob.request("POST", "/api/timers", {
-      label: "Stretch",
-      intervalSeconds: 3,
-    });
-    assert(timer.status === 201, JSON.stringify(timer));
-    await bob.request("POST", "/api/session/start");
-    let nudges = [];
-    for (let i = 0; i < 60 && nudges.length === 0; i++) {
-      await sleep(500);
-      nudges = (await bob.request("GET", "/api/snapshot")).body.nudges;
-    }
-    assert(nudges.length > 0, "no nudge within 30 s");
-    // Slow the timer down so the next fire falls after the restart below.
-    const slowed = await bob.request("PATCH", `/api/timers/${timer.body.id}`, {
-      intervalSeconds: 20,
-    });
-    fireAt = slowed.body.nextFireAt;
-    return `${nudges[0].source}: ${JSON.stringify(nudges[0].message)}`;
-  });
-
-  await check("a nudge still fires after celld dev is killed and restarted mid-sleep", async () => {
-    assert(fireAt, "previous check failed");
-    const countBefore = (await bob.request("GET", "/api/snapshot")).body.nudges.length;
-    await sleep(3_000); // let the alarm write for the re-armed sleep become durable
-    killCelld();
-    await sleep(1_000);
-    await startCelld(false);
-    // Do not touch the workspace until well after the fire time: only its alarm may wake it.
-    const quietUntil = Math.max(fireAt + 8_000, Date.now() + 2_000);
-    await sleep(quietUntil - Date.now());
-    const firstTouch = Date.now();
-    const after = (await bob.request("GET", "/api/snapshot")).body;
-    const fired = after.nudges.filter((n) => n.firedAt >= fireAt);
-    if (after.nudges.length > countBefore && fired.length > 0) {
-      const turn = (await bob.request("GET", "/api/turns")).body.turns.find(
-        (t) => t.trigger === "nudge" && t.at >= fireAt,
-      );
-      const byAlarm = turn ? turn.at < firstTouch : "unknown";
-      return `fired at +${fired[0].firedAt - fireAt} ms of schedule; woken by alarm before any request: ${byAlarm}`;
-    }
-    // Not yet: celld's fallback heartbeat alarm (60 s) must still deliver it without a request.
-    await sleep(65_000);
-    const late = (await bob.request("GET", "/api/snapshot")).body.nudges.filter(
-      (n) => n.firedAt >= fireAt,
-    );
-    assert(late.length > 0, "the nudge never fired after the restart");
-    return "fired only via the 60 s recovery heartbeat";
-  });
-
-  await check("ending the session writes a debrief and stops timers", async () => {
-    const ended = await bob.request("POST", "/api/session/end");
-    assert(ended.status === 200, JSON.stringify(ended));
+  await check("ending the session writes a debrief and stops the timers", async () => {
+    const ended = await bob.ok("POST", "/api/session/end");
+    assert(ended.status === "ended" && ended.debriefSource === source, JSON.stringify(ended));
+    const { timers } = await bob.snapshot();
     assert(
-      ended.body.status === "ended" && ended.body.debrief,
-      `session ${JSON.stringify(ended.body)}`,
-    );
-    const snap = (await bob.request("GET", "/api/snapshot")).body;
-    assert(
-      snap.timers.every((t) => t.nextFireAt === null),
+      timers.every((timer) => timer.nextFireAt === null),
       "timers must stop with the session",
     );
-    return `${ended.body.debriefSource}: ${JSON.stringify(ended.body.debrief)}`;
+    return ended.debrief;
   });
 } catch (error) {
+  results.push(false);
   console.log(`FAIL setup: ${error?.stack ?? error}`);
-  results.push({ name: "setup", ok: false });
 } finally {
-  killCelld();
-  await sleep(500);
-  rmSync(project, { recursive: true, force: true });
+  if (results.includes(false)) console.log(`--- server log\n${host.log().slice(-6_000)}`);
+  host.remove();
+  groq.close();
 }
 
-const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
-process.exit(failed.length === 0 ? 0 : 1);
+console.log(`\n${results.filter(Boolean).length}/${results.length} checks passed on ${hostName}`);
+process.exit(results.every(Boolean) ? 0 : 1);

@@ -1,97 +1,155 @@
-import type {
+import {
   CareTimer,
   Hype,
   Nudge,
   Session,
   Task,
-  TextSource,
   TurnLogEntry,
+  type TextSource,
 } from "@vitask/protocol";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
-export type TaskPatch = Partial<
-  Pick<Task, "title" | "notes" | "status" | "estimateMinutes" | "order" | "completedAt">
-> & { updatedAt: number };
+import { migrate } from "./migrations.ts";
 
-export type TimerPatch = Partial<
-  Pick<
-    CareTimer,
-    | "label"
-    | "purpose"
-    | "instructions"
-    | "intervalSeconds"
-    | "enabled"
-    | "icon"
-    | "color"
-    | "nextFireAt"
-  >
-> & { updatedAt: number };
+/** Columns are named after the contract's fields, so a row is the object, except that SQLite has no booleans. */
+const TimerRow = Schema.Struct({
+  ...CareTimer.fields,
+  enabled: Schema.BooleanFromBit,
+  isDefault: Schema.BooleanFromBit,
+});
 
-export type SessionPatch = Partial<
-  Pick<Session, "status" | "endedAt" | "endReason" | "debrief" | "debriefSource">
->;
+type Row = Record<string, unknown>;
+const toRow = (value: object): Row =>
+  Object.fromEntries(
+    Object.entries(value).map(([key, field]) => [
+      key,
+      typeof field === "boolean" ? Number(field) : field,
+    ]),
+  );
 
-/** Durable task ids the coach keeps next to domain rows, so it can abort or find them again. */
-export type SessionTasks = {
-  guardTaskId: number | null;
-  wrapUpTaskId: number | null;
-};
+type Changes<A> = { readonly [K in keyof A]?: A[K] | undefined };
 
 /**
- * Everything the coach reads and writes outside pi-durable. Every method is async so an implementation can sit on a
- * remote or queued database. Methods that guard against duplicates say so: the coach relies on them for idempotency,
- * because durable task phases can run again after a restart.
+ * One workspace's data in its own SQLite database. A failing query is a bug or a broken disk, not something a caller
+ * can handle, so it is a defect.
  */
-export interface WorkspaceStore {
-  getMeta(key: string): Promise<string | undefined>;
-  setMeta(key: string, value: string): Promise<void>;
+export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
+  make: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* migrate;
 
-  listTasks(): Promise<Task[]>;
-  getTask(id: string): Promise<Task | undefined>;
-  countTasks(): Promise<number>;
-  insertTask(task: Task): Promise<void>;
-  updateTask(id: string, patch: TaskPatch): Promise<Task | undefined>;
-  /** Deletes the task and its steps; returns the ids removed. */
-  deleteTask(id: string): Promise<string[]>;
+    const rows = <S extends Schema.ConstraintDecoder<unknown>>(
+      schema: S,
+      query: Effect.Effect<ReadonlyArray<unknown>, unknown>,
+    ) => {
+      const decode = Schema.decodeUnknownEffect(Schema.Array(schema));
+      return query.pipe(Effect.flatMap(decode), Effect.orDie);
+    };
+    const first = <S extends Schema.ConstraintDecoder<unknown>>(
+      schema: S,
+      query: Effect.Effect<ReadonlyArray<unknown>, unknown>,
+    ) => rows(schema, query).pipe(Effect.map((found): S["Type"] | undefined => found[0]));
 
-  listTimers(): Promise<CareTimer[]>;
-  getTimer(id: string): Promise<CareTimer | undefined>;
-  insertTimer(timer: CareTimer): Promise<void>;
-  updateTimer(id: string, patch: TimerPatch): Promise<CareTimer | undefined>;
-  deleteTimer(id: string): Promise<boolean>;
-  /** The durable care-timer task that currently drives this timer, if any. */
-  getTimerTask(timerId: string): Promise<number | null>;
-  setTimerTask(timerId: string, taskId: number | null): Promise<void>;
+    const insert = (table: string, value: object) =>
+      sql`INSERT INTO ${sql(table)} ${sql.insert(toRow(value))}`.pipe(Effect.orDie, Effect.asVoid);
+    const set = (changes: object) =>
+      sql.update(
+        toRow(
+          Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)),
+        ),
+      );
 
-  getActiveSession(): Promise<Session | undefined>;
-  getLatestSession(): Promise<Session | undefined>;
-  getSession(id: string): Promise<Session | undefined>;
-  insertSession(session: Session): Promise<void>;
-  updateSession(id: string, patch: SessionPatch): Promise<Session | undefined>;
-  /**
-   * Moves a session from one status to another only if it is still in `from`; returns whether it moved. This is the
-   * one place two paths (the user, the max-length guard) can race to end a session.
-   */
-  transitionSession(
-    id: string,
-    from: Session["status"],
-    patch: SessionPatch,
-  ): Promise<Session | undefined>;
-  getSessionTasks(id: string): Promise<SessionTasks>;
-  setSessionTasks(id: string, patch: Partial<SessionTasks>): Promise<void>;
+    return {
+      /** Runs the effect's reads and writes as one unit; a failure undoes them. */
+      transaction: <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+        sql.withTransaction(effect).pipe(Effect.catchTag("SqlError", Effect.die)) as Effect.Effect<
+          A,
+          E,
+          R
+        >,
 
-  /** Inserts unless a nudge for the same timer and fire time exists; returns whether it inserted. */
-  insertNudge(nudge: Nudge): Promise<boolean>;
-  hasNudge(timerId: string, firedAt: number): Promise<boolean>;
-  listNudges(sessionId: string): Promise<Nudge[]>;
+      tasks: rows(Task, sql`SELECT * FROM tasks ORDER BY "order", createdAt`),
+      task: (id: string) => first(Task, sql`SELECT * FROM tasks WHERE id = ${id}`),
+      insertTask: (task: Task) => insert("tasks", task),
+      updateTask: (id: string, changes: Changes<Task>) =>
+        first(Task, sql`UPDATE tasks SET ${set(changes)} WHERE id = ${id} RETURNING *`),
+      /** Deletes the task and its steps; returns the ids removed. */
+      deleteTask: (id: string) =>
+        rows(
+          Schema.Struct({ id: Schema.String }),
+          sql`DELETE FROM tasks WHERE id = ${id} OR parentId = ${id} RETURNING id`,
+        ).pipe(Effect.map((removed) => removed.map((task) => task.id))),
 
-  /** Claims the hype for a task: inserts a pending row unless one exists; returns whether it did. */
-  claimHype(hype: Hype): Promise<boolean>;
-  getHype(taskId: string): Promise<Hype | undefined>;
-  setHypeMessage(taskId: string, message: string, source: TextSource): Promise<Hype | undefined>;
-  listHypes(limit: number): Promise<Hype[]>;
+      timers: rows(TimerRow, sql`SELECT * FROM timers ORDER BY createdAt, id`),
+      timer: (id: string) => first(TimerRow, sql`SELECT * FROM timers WHERE id = ${id}`),
+      insertTimer: (timer: CareTimer) => insert("timers", timer),
+      updateTimer: (id: string, changes: Changes<CareTimer>) =>
+        first(TimerRow, sql`UPDATE timers SET ${set(changes)} WHERE id = ${id} RETURNING *`),
+      deleteTimer: (id: string) =>
+        first(TimerRow, sql`DELETE FROM timers WHERE id = ${id} RETURNING *`),
 
-  insertTurn(turn: TurnLogEntry): Promise<void>;
-  listTurns(limit: number): Promise<TurnLogEntry[]>;
-  /** Input plus output tokens of every turn at or after `since`. */
-  tokensSince(since: number): Promise<number>;
+      session: (id: string) => first(Session, sql`SELECT * FROM sessions WHERE id = ${id}`),
+      latestSession: first(Session, sql`SELECT * FROM sessions ORDER BY startedAt DESC LIMIT 1`),
+      /** The session that is running or being wrapped up; there is at most one. */
+      openSession: first(Session, sql`SELECT * FROM sessions WHERE status != 'ended'`),
+      insertSession: (session: Session) => insert("sessions", session),
+      /** Changes a session only while it is still in `from`, so of two that race to end it one wins. */
+      moveSession: (id: string, from: Session["status"], changes: Changes<Session>) =>
+        first(
+          Session,
+          sql`UPDATE sessions SET ${set(changes)} WHERE id = ${id} AND status = ${from} RETURNING *`,
+        ),
+
+      nudges: (sessionId: string) =>
+        rows(Nudge, sql`SELECT * FROM nudges WHERE sessionId = ${sessionId} ORDER BY firedAt`),
+      insertNudge: (nudge: Nudge) => insert("nudges", nudge),
+
+      /** Records that a completed task gets a hype, unless it already has one. */
+      claimHype: (hype: Hype) =>
+        first(
+          Hype,
+          sql`INSERT INTO hypes ${sql.insert(toRow(hype))} ON CONFLICT (taskId) DO NOTHING RETURNING *`,
+        ),
+      hype: (taskId: string) => first(Hype, sql`SELECT * FROM hypes WHERE taskId = ${taskId}`),
+      hypes: (limit: number) =>
+        rows(Hype, sql`SELECT * FROM hypes ORDER BY createdAt DESC LIMIT ${limit}`).pipe(
+          Effect.map((newestFirst) => newestFirst.toReversed()),
+        ),
+      unwrittenHypes: rows(Hype, sql`SELECT * FROM hypes WHERE message IS NULL`),
+      writeHype: (taskId: string, message: string, source: TextSource) =>
+        first(
+          Hype,
+          sql`UPDATE hypes SET ${set({ message, source })} WHERE taskId = ${taskId} RETURNING *`,
+        ),
+
+      /**
+       * When the coach next has something to do, or null: an unwritten hype, a session to wrap up or to stop, a timer to
+       * fire (those only have a time while a session is active).
+       */
+      nextDue: first(
+        Schema.Struct({ at: Schema.NullOr(Schema.Finite) }),
+        sql`SELECT MIN(at) AS at FROM (
+          SELECT createdAt AS at FROM hypes WHERE message IS NULL
+          UNION ALL SELECT endedAt FROM sessions WHERE status = 'wrapping_up'
+          UNION ALL SELECT maxEndsAt FROM sessions WHERE status = 'active'
+          UNION ALL SELECT nextFireAt FROM timers)`,
+      ).pipe(Effect.map((row) => row?.at ?? null)),
+
+      insertTurn: (turn: TurnLogEntry) => insert("turns", turn),
+      turns: (limit: number) =>
+        rows(TurnLogEntry, sql`SELECT * FROM turns ORDER BY at DESC, rowid DESC LIMIT ${limit}`),
+      /** Input plus output tokens of every turn at or after `since`. */
+      tokensSince: (since: number) =>
+        first(
+          Schema.Struct({ total: Schema.Finite }),
+          sql`SELECT COALESCE(SUM(inputTokens + outputTokens), 0) AS total FROM turns WHERE at >= ${since}`,
+        ).pipe(Effect.map((row) => row?.total ?? 0)),
+    };
+  }),
+}) {
+  static readonly layer = Layer.effect(Store, Store.make);
 }

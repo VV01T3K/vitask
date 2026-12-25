@@ -17,7 +17,7 @@ env:
 
 jobs:
   check:
-    name: Check, test, build, faux eval
+    name: Check, test, build, faux eval, integration
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -40,10 +40,26 @@ jobs:
         run: vpr build
       - name: Eval harness on the faux model
         run: vpr eval:faux --name faux
+      # On `alchemy dev`, with a stand-in for Groq: no account and no key.
+      - name: Worker integration test
+        run: vpr --filter @vitask/worker test:integration
+
+  container:
+    name: Self-hosting container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+      # Needs no packages: it builds deploy/Dockerfile and talks to it over HTTP.
+      - name: Integration test in the container
+        run: node apps/worker/scripts/integration.mjs container
 
   # Real-model evals do not run in CI (they would use up Groq's free daily quota); run them locally with `vpr eval`.
   live:
-    name: Worker integration and web e2e (Groq)
+    name: Web e2e with the real model (Groq)
     needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -62,7 +78,7 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::GROQ_API_KEY is not available; skipping the integration and e2e tests."
+            echo "::notice::GROQ_API_KEY is not available; skipping the e2e test."
           fi
       - if: steps.key.outputs.available == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,27 +96,12 @@ jobs:
         name: Install
         run: vp install --frozen-lockfile
       - if: steps.key.outputs.available == 'true'
-        name: Install celld
-        env:
-          CELLD_URL: https://github.com/denoland/celld/releases/download/v0.6.3/celld-x86_64-unknown-linux-gnu.gz
-          CELLD_SHA256: 5084a083472cf036551a7eac63fa24d22bb9a56323c517f63205724c12783047
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/celld.gz" "$CELLD_URL"
-          echo "$CELLD_SHA256  $RUNNER_TEMP/celld.gz" | sha256sum -c
-          mkdir -p ~/.local/bin
-          gunzip -c "$RUNNER_TEMP/celld.gz" > ~/.local/bin/celld
-          chmod +x ~/.local/bin/celld
-          ~/.local/bin/celld --version
-      - if: steps.key.outputs.available == 'true'
-        name: Worker integration test on celld
-        run: vpr --filter @vitask/worker test:integration
-      - if: "!cancelled() && steps.key.outputs.available == 'true'"
         name: Install headless Chromium
         working-directory: apps/web
         run: node_modules/.bin/playwright install --with-deps chromium
-      # The browser end-to-end run on celld, including passkey sign-up and sign-in with a virtual authenticator.
-      - if: "!cancelled() && steps.key.outputs.available == 'true'"
-        name: Web end-to-end test on celld
+      # Includes passkey sign-up and sign-in with a virtual authenticator.
+      - if: steps.key.outputs.available == 'true'
+        name: Web end-to-end test
         run: vpr --filter @vitask/web test:e2e
       # Also on success: the README's screenshots come from here, because they need a real model.
       - if: "!cancelled() && steps.key.outputs.available == 'true'"

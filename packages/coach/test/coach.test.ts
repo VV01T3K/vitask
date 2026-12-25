@@ -1,178 +1,392 @@
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import type { CoachRuntime } from "../src/runtime.ts";
-import { createTestCoach, waitFor } from "./helpers.ts";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import { describe, expect, it } from "vite-plus/test";
 
-let open: CoachRuntime[] = [];
-async function coach(config?: Parameters<typeof createTestCoach>[0]) {
-  const test = await createTestCoach(config);
-  open.push(test.runtime);
-  return test;
-}
-afterEach(async () => {
-  await Promise.all(open.map((runtime) => runtime.close()));
-  open = [];
-});
+import { Coach, ModelError, Store } from "../src/index.ts";
+import { layerDeadAlarm, layerTest, Probe, run, START, withCoach } from "./helpers.ts";
 
-describe("budgets and limits", () => {
-  it("writes a canned hype once the daily budget is spent", async () => {
-    const { runtime, store } = await coach({ dailyTokenBudget: 10 });
-    await store.insertTurn({
-      id: "turn_seed",
-      at: Date.now(),
-      trigger: "nudge",
-      runId: null,
-      provider: "faux",
-      model: "coach",
-      inputTokens: 20,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      costUsd: 0,
-      latencyMs: 1,
-      outcome: "ok",
-      error: null,
-    });
-
-    const task = await runtime.createTask({ title: "Small win" });
-    await runtime.completeTask(task.id);
-    const hype = await waitFor(async () => (await store.getHype(task.id))?.message ?? undefined);
-    expect(hype).toBe('Task cleared: "Small win". Momentum secured.');
-    expect((await store.listTurns(5))[0]?.outcome).toBe("budget_exhausted");
-  });
-
-  it("logs one turn per model request with usage", async () => {
-    const { runtime, store } = await coach();
-    const task = await runtime.createTask({ title: "Ship it" });
-    await runtime.completeTask(task.id);
-    await waitFor(async () => (await store.getHype(task.id))?.message ?? undefined);
-    const turns = await store.listTurns(10);
-    expect(turns).toHaveLength(1);
-    expect(turns[0]).toMatchObject({ trigger: "hype", provider: "faux", outcome: "ok" });
-    expect(turns[0]?.inputTokens).toBeGreaterThan(0);
-    expect((await runtime.snapshot()).budget.tokensUsedToday).toBe(
-      turns[0]!.inputTokens + turns[0]!.outputTokens,
-    );
-  });
-});
+const MINUTE = 60_000;
 
 describe("tasks and hype", () => {
-  it("keeps the deployer's provider account out of what visitors see", async () => {
-    const { runtime, store, events, scripted } = await coach();
-    scripted.push(
-      fauxAssistantMessage([], {
-        stopReason: "error",
-        errorMessage: "400: Request refused for model `m` in organization `org_01abcDEF` on tokens",
+  it(
+    "celebrates a completed task once",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const task = yield* coach.createTask({ title: "Inbox zero" });
+        yield* coach.updateTask(task.id, { status: "done" });
+        yield* coach.updateTask(task.id, { status: "open" });
+        yield* coach.updateTask(task.id, { status: "done" });
+        yield* TestClock.adjust("1 second");
+        expect(probe.of("hype").map((e) => e.hype)).toMatchObject([
+          { taskId: task.id, message: "Hype: nailed it.", source: "ai" },
+        ]);
+        expect(probe.questions).toHaveLength(1);
       }),
-    );
-    const task = await runtime.createTask({ title: "Refused" });
-    await runtime.completeTask(task.id);
-    const hype = await waitFor(async () => {
-      const current = await store.getHype(task.id);
-      return current?.message ? current : undefined;
-    });
-    expect(hype.source).toBe("fallback");
-    const turns = await runtime.turns(10);
-    expect(turns[0]?.error).toContain("organization `org_[redacted]`");
-    const seen = JSON.stringify([events, await runtime.snapshot(), turns]);
-    expect(seen).not.toContain("org_01abcDEF");
-  });
+    ),
+  );
 
-  it("creates a task under the client's id, once", async () => {
-    const { runtime, store } = await coach();
-    const first = await runtime.createTask({ id: "task_client123", title: "Mine" });
-    const retry = await runtime.createTask({ id: "task_client123", title: "Mine" });
-    expect(first.id).toBe("task_client123");
-    expect(retry).toEqual(first);
-    expect((await store.listTasks()).filter((t) => t.title === "Mine")).toHaveLength(1);
-  });
+  it(
+    "creates a task under the client's id, once",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const first = yield* coach.createTask({ id: "task_client123", title: "Mine" });
+        const retry = yield* coach.createTask({ id: "task_client123", title: "Mine" });
+        expect(first.id).toBe("task_client123");
+        expect(retry).toEqual(first);
+        expect((yield* coach.snapshot).tasks).toHaveLength(1);
+        expect(probe.of("task.upserted")).toHaveLength(1);
+      }),
+    ),
+  );
 
-  it("hypes a directly completed task once", async () => {
-    const { runtime, store, events } = await coach();
-    const task = await runtime.createTask({ title: "Inbox zero" });
-    await runtime.completeTask(task.id);
-    await runtime.updateTask(task.id, { status: "open" });
-    await runtime.completeTask(task.id);
-    await waitFor(async () => (await store.getHype(task.id))?.message ?? undefined);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(events.filter((e) => e.type === "hype")).toHaveLength(1);
-    expect((await store.getHype(task.id))?.source).toBe("ai");
-    expect((await store.listTurns(10)).filter((t) => t.trigger === "hype")).toHaveLength(1);
-  });
+  it(
+    "keeps steps one level deep and removes them with their task",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const parent = yield* coach.createTask({ title: "Parent" });
+        const step = yield* coach.createTask({ title: "Step", parentId: parent.id });
+        const deeper = yield* Effect.flip(coach.createTask({ title: "No", parentId: step.id }));
+        expect(deeper.error.code).toBe("limit_reached");
+        const orphan = yield* Effect.flip(coach.createTask({ title: "No", parentId: "task_x" }));
+        expect(orphan.error.code).toBe("not_found");
+        yield* coach.deleteTask(parent.id);
+        expect((yield* coach.snapshot).tasks).toEqual([]);
+        expect(
+          probe
+            .of("task.deleted")
+            .map((e) => e.id)
+            .sort(),
+        ).toEqual([parent.id, step.id].sort());
+        expect((yield* Effect.flip(coach.deleteTask(parent.id))).error.code).toBe("not_found");
+      }),
+    ),
+  );
+});
 
-  it("seeds the v1 default timers once", async () => {
-    const { store } = await coach();
-    expect((await store.listTimers()).map((t) => t.label)).toEqual([
-      "Hydration",
-      "Eye Rest (20-20-20)",
-    ]);
-  });
+describe("the model", () => {
+  it(
+    "is not asked once the day's budget is spent, and is again the next day",
+    withCoach(
+      Effect.fnUntraced(function* () {
+        const coach = yield* Coach;
+        const finish = Effect.fnUntraced(function* (title: string) {
+          const task = yield* coach.createTask({ title });
+          yield* coach.updateTask(task.id, { status: "done" });
+          yield* TestClock.adjust("1 second");
+          return (yield* coach.snapshot).hypes.at(-1);
+        });
+        expect((yield* finish("First"))?.source).toBe("ai");
+        expect(yield* finish("Small win")).toMatchObject({
+          source: "fallback",
+          message: 'Task cleared: "Small win". Momentum secured.',
+        });
+        const [latest, earlier] = yield* coach.turns(5);
+        expect(latest).toMatchObject({ outcome: "budget_exhausted", inputTokens: 0 });
+        expect((yield* coach.snapshot).budget.tokensUsedToday).toBe(
+          earlier!.inputTokens + earlier!.outputTokens,
+        );
+        yield* TestClock.adjust("1 day");
+        expect((yield* finish("Fresh start"))?.source).toBe("ai");
+      }),
+      { settings: { dailyTokenBudget: 10 } },
+    ),
+  );
+
+  it(
+    "falls back on an error, and hides the deployer's account from visitors",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        probe.answers.push(new ModelError({ message: "refused in organization" }));
+        const task = yield* coach.createTask({ title: "Refused" });
+        yield* coach.updateTask(task.id, { status: "done" });
+        yield* TestClock.adjust("1 second");
+        expect((yield* coach.snapshot).hypes[0]?.source).toBe("fallback");
+        expect((yield* coach.turns(1))[0]).toMatchObject({
+          trigger: "hype",
+          runId: `hype:${task.id}`,
+          outcome: "error",
+          error: "refused in organization",
+        });
+      }),
+    ),
+  );
+
+  it(
+    "falls back when it takes too long, or says nothing",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const task = yield* coach.createTask({ title: "Slow" });
+        yield* coach.updateTask(task.id, { status: "done" });
+        yield* TestClock.adjust("4 seconds");
+        expect(probe.of("hype")).toHaveLength(0);
+        yield* TestClock.adjust("2 seconds");
+        expect(probe.of("hype")[0]?.hype.source).toBe("fallback");
+        expect((yield* coach.turns(1))[0]).toMatchObject({ outcome: "error", latencyMs: 5_000 });
+      }),
+      { modelSeconds: 30, settings: { modelTimeoutMs: 5_000 } },
+    ),
+  );
+
+  it(
+    "has its quotes and dashes cleaned up",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        probe.answers.push('"Done — and dusted - nice."', "   ");
+        for (const title of ["A", "B"]) {
+          const task = yield* coach.createTask({ title });
+          yield* coach.updateTask(task.id, { status: "done" });
+          yield* TestClock.adjust("1 second");
+        }
+        expect((yield* coach.snapshot).hypes).toMatchObject([
+          { message: "Done, and dusted, nice.", source: "ai" },
+          { source: "fallback" },
+        ]);
+      }),
+    ),
+  );
+});
+
+describe("care timers", () => {
+  it(
+    "start with two defaults that only run during a session",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const { timers } = yield* coach.snapshot;
+        expect(timers.map((t) => t.label)).toEqual(["Hydration", "Eye Rest (20-20-20)"]);
+        expect(timers.every((t) => t.nextFireAt === null)).toBe(true);
+        yield* TestClock.adjust("3 hours");
+        expect(probe.of("nudge")).toEqual([]);
+      }),
+    ),
+  );
+
+  it(
+    "nudge on time, again and again",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        yield* coach.startSession();
+        yield* TestClock.adjust("61 minutes");
+        const fired = probe.of("nudge").map((e) => [e.nudge.timerLabel, e.nudge.firedAt - START]);
+        expect(fired).toEqual([
+          ["Eye Rest (20-20-20)", 20 * MINUTE],
+          ["Eye Rest (20-20-20)", 40 * MINUTE],
+          ["Hydration", 60 * MINUTE],
+          ["Eye Rest (20-20-20)", 60 * MINUTE],
+        ]);
+        const timers = (yield* coach.snapshot).timers;
+        expect(timers.map((t) => t.nextFireAt! - START)).toEqual([120 * MINUTE, 80 * MINUTE]);
+      }),
+    ),
+  );
+
+  it(
+    "start over when switched on or given another interval, and not when renamed",
+    withCoach(
+      Effect.fnUntraced(function* () {
+        const coach = yield* Coach;
+        yield* coach.startSession();
+        const id = "timer_hydration";
+        yield* TestClock.adjust("10 minutes");
+        const renamed = yield* coach.updateTimer(id, { label: "Water", enabled: true });
+        expect(renamed.nextFireAt).toBe(START + 60 * MINUTE);
+        expect((yield* coach.updateTimer(id, { enabled: false })).nextFireAt).toBeNull();
+        expect((yield* coach.updateTimer(id, { enabled: true })).nextFireAt).toBe(
+          START + 70 * MINUTE,
+        );
+        expect((yield* coach.updateTimer(id, { intervalSeconds: 60 })).nextFireAt).toBe(
+          START + 11 * MINUTE,
+        );
+      }),
+    ),
+  );
+
+  it(
+    "send no nudge if switched off while the model was writing it",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        yield* coach.startSession();
+        yield* TestClock.adjust(20 * MINUTE + 5_000);
+        expect(probe.questions).toHaveLength(1);
+        yield* coach.updateTimer("timer_eye_rest", { enabled: false });
+        yield* TestClock.adjust("10 seconds");
+        expect(probe.of("nudge")).toEqual([]);
+      }),
+      { modelSeconds: 10 },
+    ),
+  );
+
+  it(
+    "refuse an interval below the minimum",
+    withCoach(
+      Effect.fnUntraced(function* () {
+        const coach = yield* Coach;
+        const refused = yield* Effect.flip(
+          coach.createTimer({ label: "Too fast", intervalSeconds: 5 }),
+        );
+        expect(refused.error.code).toBe("bad_request");
+      }),
+    ),
+  );
 });
 
 describe("sessions", () => {
-  it("fires care-timer nudges on the server and re-arms", async () => {
-    const { runtime, store, events } = await coach();
-    for (const timer of await store.listTimers())
-      await runtime.updateTimer(timer.id, { enabled: false });
-    const timer = await runtime.createTimer({ label: "Stretch", intervalSeconds: 1 });
-    const session = await runtime.startSession();
+  it(
+    "wrap up from real history",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const session = yield* coach.startSession();
+        expect(yield* coach.startSession()).toEqual(session);
+        const task = yield* coach.createTask({ title: "Refactor billing" });
+        yield* coach.createTask({ title: "Plan the offsite" });
+        yield* coach.updateTask(task.id, { status: "done" });
+        yield* TestClock.adjust("25 minutes");
 
-    const nudges = await waitFor(async () => {
-      const list = await store.listNudges(session.id);
-      return list.length >= 2 ? list : undefined;
-    }, 4_000);
-    expect(nudges[0]).toMatchObject({
-      timerId: timer.id,
-      message: "Nudge: sip some water.",
-      source: "ai",
-    });
-    expect(nudges[1]!.firedAt - nudges[0]!.firedAt).toBeGreaterThanOrEqual(1_000);
-    expect(events.filter((e) => e.type === "nudge").length).toBeGreaterThanOrEqual(2);
-    expect((await store.getTimer(timer.id))?.nextFireAt).toBeGreaterThan(nudges[1]!.firedAt);
-  });
+        expect(yield* coach.endSession()).toMatchObject({
+          id: session.id,
+          status: "ended",
+          endReason: "user",
+          debrief: "Debrief: a calm, solid session.",
+          debriefSource: "ai",
+        });
+        expect((yield* coach.snapshot).timers.every((t) => t.nextFireAt === null)).toBe(true);
+        const prompt = probe.questions.at(-1)!.prompt;
+        expect(prompt).toContain('"focusMinutes":25');
+        expect(prompt).toContain('"completedTasks":["Refactor billing"]');
+        expect(prompt).toContain('"openTasks":["Plan the offsite"]');
+        expect(prompt).toContain('"breaks":["Eye Rest (20-20-20)"]');
+        expect(probe.of("session.updated").map((e) => e.session.status)).toEqual([
+          "active",
+          "wrapping_up",
+          "ended",
+        ]);
+        expect((yield* Effect.flip(coach.endSession())).error.code).toBe("no_active_session");
+      }),
+    ),
+  );
 
-  it("wraps up from real history", async () => {
-    const { runtime, store, events, prompts } = await coach();
-    const session = await runtime.startSession();
-    const task = await runtime.createTask({ title: "Refactor billing" });
-    await runtime.createTask({ title: "Plan the offsite" });
-    await runtime.completeTask(task.id);
+  it(
+    "end by themselves at the maximum length",
+    withCoach(
+      Effect.fnUntraced(function* () {
+        const coach = yield* Coach;
+        yield* coach.startSession();
+        yield* TestClock.adjust(10 * MINUTE + 1_000);
+        const { session } = yield* coach.snapshot;
+        expect(session).toMatchObject({ status: "ended", endReason: "max_length" });
+        expect(session?.debrief).toBeTruthy();
+      }),
+      { settings: { maxSessionMs: 10 * MINUTE } },
+    ),
+  );
 
-    const ended = await runtime.endSession();
-    expect(ended).toMatchObject({
-      id: session.id,
-      status: "ended",
-      endReason: "user",
-      debrief: "Debrief: a calm, solid session.",
-      debriefSource: "ai",
-    });
-    expect((await store.listTimers()).every((t) => t.nextFireAt === null)).toBe(true);
-    const wrapUp = prompts.find((prompt) => prompt.includes("Write the debrief"));
-    expect(wrapUp).toContain("Refactor billing");
-    expect(wrapUp).toContain("Plan the offsite");
-    const statuses = events.flatMap((e) =>
-      e.type === "session.updated" ? [e.session.status] : [],
+  it(
+    "give the user an answer before a slow debrief is done, and still write it",
+    withCoach(
+      Effect.fnUntraced(function* () {
+        const coach = yield* Coach;
+        yield* coach.startSession();
+        const ending = yield* Effect.forkChild(coach.endSession(3_000));
+        yield* TestClock.adjust("3 seconds");
+        expect((yield* Fiber.join(ending)).status).toBe("wrapping_up");
+        yield* TestClock.adjust("7 seconds");
+        expect((yield* coach.snapshot).session?.status).toBe("ended");
+      }),
+      { modelSeconds: 10 },
+    ),
+  );
+});
+
+describe("after a crash", () => {
+  /** Opens the workspace in `filename` with an alarm that does nothing, and closes it again: a process that dies. */
+  const life = <A, E>(
+    filename: string,
+    body: (
+      coach: Coach["Service"],
+      probe: Probe,
+      alarms: (number | null)[],
+    ) => Effect.Effect<A, E, Store>,
+    modelSeconds = 0,
+  ) => {
+    const probe = new Probe();
+    const alarms: (number | null)[] = [];
+    return Effect.flatMap(Coach, (coach) => body(coach, probe, alarms)).pipe(
+      Effect.provide(
+        layerTest(probe, { filename, modelSeconds }).pipe(Layer.provide(layerDeadAlarm(alarms))),
+      ),
     );
-    expect(statuses).toEqual(["active", "wrapping_up", "wrapping_up", "ended"]);
-  });
+  };
+  const withFile = (body: (filename: string) => Effect.Effect<void, unknown>) => async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vitask-coach-"));
+    try {
+      await run(body(join(dir, "workspace.db")));
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  };
 
-  it("ends a session by itself at the maximum length", async () => {
-    const { runtime, store } = await coach({ maxSessionMs: 300 });
-    const session = await runtime.startSession();
-    const ended = await waitFor(async () => {
-      const current = await store.getSession(session.id);
-      return current?.status === "ended" ? current : undefined;
-    }, 4_000);
-    expect(ended.endReason).toBe("max_length");
-    expect(ended.debrief).toBeTruthy();
-  });
+  it(
+    "in the middle of a model call, the next process writes the text once",
+    withFile((filename) =>
+      Effect.gen(function* () {
+        yield* life(
+          filename,
+          Effect.fnUntraced(function* (coach, probe, alarms) {
+            const task = yield* coach.createTask({ title: "Survivor" });
+            yield* coach.updateTask(task.id, { status: "done" });
+            expect(probe.questions).toHaveLength(1);
+            // The alarm is set to now, so the host will try again.
+            expect(alarms.at(-1)).toBe(START);
+          }),
+          10,
+        );
+        yield* life(
+          filename,
+          Effect.fnUntraced(function* (coach, probe, alarms) {
+            expect(alarms).toEqual([START]);
+            yield* coach.wake;
+            yield* coach.wake;
+            expect(probe.of("hype")).toHaveLength(1);
+            expect(alarms.at(-1)).toBeNull();
+          }),
+        );
+      }),
+    ),
+  );
 
-  it("refuses intervals below the configured minimum", async () => {
-    const { runtime } = await coach({ minTimerIntervalSeconds: 60 });
-    await expect(
-      runtime.createTimer({ label: "Too fast", intervalSeconds: 5 }),
-    ).rejects.toMatchObject({
-      code: "bad_request",
-    });
-  });
+  it(
+    "missed nudges are not sent in a burst",
+    withFile((filename) =>
+      Effect.gen(function* () {
+        yield* life(filename, (coach) => coach.startSession());
+        yield* TestClock.adjust("90 minutes");
+        yield* life(
+          filename,
+          Effect.fnUntraced(function* (coach, probe, alarms) {
+            yield* coach.wake;
+            expect(probe.of("nudge").map((e) => e.nudge.firedAt - START)).toEqual([
+              60 * MINUTE,
+              20 * MINUTE,
+            ]);
+            expect(alarms.at(-1)).toBe(START + 90 * MINUTE + 1_000);
+          }),
+        );
+      }),
+    ),
+  );
 });

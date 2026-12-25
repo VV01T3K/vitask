@@ -1,0 +1,37 @@
+// Alchemy applies migrations/ to the accounts database, on Cloudflare and in development. workerd on its own (the
+// container in deploy/) has no way to migrate a D1 database, so there the Worker does it before its first request.
+// Bookkeeping is the `d1_migrations` table that wrangler uses.
+import betterAuth0001 from "../migrations/0001_better_auth.sql";
+
+/** Every file in migrations/, in order (a unit test keeps this list in step with the directory). */
+export const MIGRATIONS: readonly (readonly [name: string, sql: string])[] = [
+  ["0001_better_auth.sql", betterAuth0001],
+];
+
+const BOOKKEEPING = `CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)`;
+
+/** Applies the migrations the database has not recorded yet, each in one transaction with its record. */
+export async function applyMigrations(db: D1Database): Promise<void> {
+  await db.prepare(BOOKKEEPING).run();
+  const applied = async () => {
+    const { results } = await db.prepare("SELECT name FROM d1_migrations").all<{ name: string }>();
+    return new Set(results.map((row) => row.name));
+  };
+  const done = await applied();
+  for (const [name, sql] of MIGRATIONS) {
+    if (done.has(name)) continue;
+    const statements = sql
+      .split(/;\s*(?:\n|$)/)
+      .filter((statement) => statement.trim() !== "")
+      .map((statement) => db.prepare(statement));
+    try {
+      await db.batch([
+        ...statements,
+        db.prepare("INSERT INTO d1_migrations (name) VALUES (?)").bind(name),
+      ]);
+    } catch (error) {
+      // Two first requests may migrate at once. The slower one's transaction is undone, and finds it recorded.
+      if (!(await applied()).has(name)) throw error;
+    }
+  }
+}

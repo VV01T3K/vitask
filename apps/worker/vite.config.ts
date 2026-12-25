@@ -1,7 +1,7 @@
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
-  // migrations/*.sql as text, as the `rules` entry in wrangler.jsonc bundles them for the Worker.
+  // migrations/*.sql as text, as Alchemy and esbuild bundle them for the Worker.
   plugins: [
     {
       name: "sql-as-text",
@@ -9,21 +9,20 @@ export default defineConfig({
         id.endsWith(".sql") ? { code: `export default ${JSON.stringify(code)};`, map: null } : null,
     },
   ],
-  // These read env vars and touch real databases or deployments, so they always run.
+  // These run servers or change a deployment, so they are never cached.
   run: {
     tasks: {
-      "deploy:celld": { command: "node scripts/deploy-celld.mjs", cache: false },
-      "db:migrate:local": {
-        command: "wrangler d1 migrations apply vitask-auth --local",
-        cache: false,
-      },
-      "db:migrate:celld": { command: "celld d1 migrations apply vitask-auth .", cache: false },
-      "db:migrate:cloudflare": {
-        command: "wrangler d1 migrations apply vitask-auth --remote",
+      deploy: {
+        command:
+          "vpr --filter @vitask/web build && alchemy deploy --stage production --env-file .env.production",
         cache: false,
       },
       "db:schema": { command: "node scripts/auth-schema.mjs", cache: false },
-      "test:integration": { command: "node scripts/integration.mjs", cache: false },
+      "test:integration": { command: "node scripts/integration.mjs alchemy", cache: false },
+      "test:integration:container": {
+        command: "node scripts/integration.mjs container",
+        cache: false,
+      },
     },
   },
   test: { include: ["test/**/*.test.ts"], testTimeout: 20_000 },

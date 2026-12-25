@@ -1,5 +1,4 @@
-import type { Models } from "@earendil-works/pi-ai";
-import { redactAccount } from "@vitask/coach";
+import { redactAccount, type Model } from "@vitask/coach";
 
 import { runCase } from "./harness.ts";
 import { judge } from "./judge.ts";
@@ -7,16 +6,17 @@ import type { CaseResult, Category, EvalCase } from "./types.ts";
 
 export type Target = { readonly provider: string; readonly model: string };
 
+const targetOf = ({ provider, name }: Model["Service"]): Target => ({ provider, model: name });
+
 export type SuiteOptions = {
-  readonly models: Models;
-  readonly target: Target;
+  /** The model under test, for one case. */
+  readonly model: (testCase: EvalCase) => Model["Service"];
   /** The judge for cases with a rubric; null skips judging (those cases then rely on their checks only). */
-  readonly judge: Target | null;
+  readonly judge: Model["Service"] | null;
   readonly concurrency: number;
   /** Stop starting cases once the suite has spent this much. */
   readonly budgetUsd: number;
   readonly timeoutMs?: number;
-  readonly onStart?: (testCase: EvalCase) => void;
   readonly onResult?: (result: CaseResult) => void;
 };
 
@@ -108,7 +108,7 @@ export function summarize(results: readonly CaseResult[]): Summary {
   };
 }
 
-const INFRA = /\b429\b|rate limit|timed out|aborted/i;
+const INFRA = /\b429\b|rate limit|timed out|No answer in/i;
 
 /** Reports are committed, and the judge's errors do not pass through the coach, so everything is redacted here. */
 async function evaluate(testCase: EvalCase, options: SuiteOptions): Promise<CaseResult> {
@@ -122,11 +122,8 @@ async function evaluate(testCase: EvalCase, options: SuiteOptions): Promise<Case
 
 async function grade(testCase: EvalCase, options: SuiteOptions): Promise<CaseResult> {
   const outcome = await runCase(testCase, {
-    models: options.models,
-    provider: options.target.provider,
-    model: options.target.model,
+    model: options.model(testCase),
     timeoutMs: options.timeoutMs,
-    onStart: options.onStart,
   });
   const turns = outcome.run?.turns ?? [];
   const base = {
@@ -158,7 +155,7 @@ async function grade(testCase: EvalCase, options: SuiteOptions): Promise<CaseRes
   // Judge only what passed its deterministic checks; a failed case is failed whatever its prose is like.
   if (testCase.judge !== undefined && options.judge !== null && failures.length === 0) {
     try {
-      const judged = await judge(options.models, options.judge, testCase, outcome.run);
+      const judged = await judge(options.judge, testCase, outcome.run);
       verdict = judged.verdict;
       judgeTokens = judged.tokens;
       judgeCostUsd = judged.costUsd;
@@ -177,7 +174,7 @@ async function grade(testCase: EvalCase, options: SuiteOptions): Promise<CaseRes
 
 /** Runs cases with limited concurrency; once the budget is spent the rest are skipped. */
 export async function runSuite(
-  cases: readonly EvalCase[],
+  cases: readonly [EvalCase, ...EvalCase[]],
   options: SuiteOptions,
 ): Promise<SuiteResult> {
   const startedAt = new Date().toISOString();
@@ -217,8 +214,8 @@ export async function runSuite(
   };
   await Promise.all(Array.from({ length: Math.max(1, options.concurrency) }, worker));
   return {
-    target: options.target,
-    judge: options.judge,
+    target: targetOf(options.model(cases[0])),
+    judge: options.judge && targetOf(options.judge),
     startedAt,
     finishedAt: new Date().toISOString(),
     results,

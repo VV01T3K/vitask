@@ -1,0 +1,32 @@
+// The Worker's configuration for workerd in the self-hosting container (deploy/Dockerfile). Cloudflare and development
+// use apps/worker/alchemy.run.ts instead; keep the bindings of the two in step.
+{
+  "name": "vitask",
+  "main": "worker.js",
+  "no_bundle": true,
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "durable_objects": { "bindings": [{ "name": "WORKSPACE", "class_name": "WorkspaceObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceObject"] }],
+  "d1_databases": [{ "binding": "DB", "database_name": "accounts", "database_id": "accounts" }],
+  "vars": { "D1_MIGRATIONS": "apply" },
+  // workerd reads only these from the environment, so the settings that are not secret are listed too. It refuses to
+  // start without one of them; deploy/Dockerfile sets the optional ones to nothing.
+  "secrets": {
+    "required": [
+      "BETTER_AUTH_URL",
+      "BETTER_AUTH_SECRET",
+      "COOKIE_SECRET",
+      "GROQ_API_KEY",
+      "COACH_MODEL",
+      "DAILY_TOKEN_BUDGET",
+      "MAX_SESSION_MINUTES",
+      "MIN_TIMER_INTERVAL_SECONDS",
+    ],
+  },
+}

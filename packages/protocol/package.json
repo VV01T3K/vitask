@@ -12,7 +12,7 @@
     "test": "vp test run"
   },
   "dependencies": {
-    "zod": "4.6.7"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:",

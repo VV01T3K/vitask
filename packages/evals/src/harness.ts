@@ -1,18 +1,26 @@
-import type { Models } from "@earendil-works/pi-ai";
-import { MemoryStorage } from "@earendil-works/pi-durable";
-import { CoachRuntime, InMemoryWorkspaceStore, type CoachConfig } from "@vitask/coach";
-import type { Task } from "@vitask/protocol";
+import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
+import {
+  Coach,
+  DEFAULT_SETTINGS,
+  Events,
+  layerInProcess,
+  layerModel,
+  Settings,
+  Store,
+  type Model,
+} from "@vitask/coach";
+import * as Cause from "effect/Cause";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 
-import type { CaseRun, EvalCase } from "./types.ts";
+import type { CaseRun, Drive, EvalCase } from "./types.ts";
 
 export type RunOptions = {
-  readonly models: Models;
-  readonly provider: string;
-  readonly model: string;
+  readonly model: Model["Service"];
   /** Overall limit for one case, rate-limit waits included. */
-  readonly timeoutMs?: number;
-  /** Called when the case starts; the faux mode sets the case's text here. */
-  readonly onStart?: (testCase: EvalCase) => void;
+  readonly timeoutMs?: number | undefined;
 };
 
 export type CaseOutcome = {
@@ -22,156 +30,76 @@ export type CaseOutcome = {
   readonly error: string | null;
 };
 
-function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
+class CaseError extends Data.TaggedError("CaseError")<{ readonly message: string }> {}
 
-async function waitFor<T>(
-  probe: () => Promise<T | undefined>,
-  timeoutMs: number,
-  what: string,
-): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await probe();
-    if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error(`${what} timed out`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const layerCoach = (model: Model["Service"]) =>
+  layerInProcess(Coach.layer).pipe(
+    Layer.provide([
+      SqliteClient.layer({ filename: ":memory:" }),
+      layerModel(model),
+      Layer.succeed(Events, { publish: () => Effect.void }),
+      Layer.succeed(Settings, {
+        ...DEFAULT_SETTINGS,
+        minTimerIntervalSeconds: 0,
+        // The rate limiter (ratelimit.ts) may hold a request back for a while; that is not the model being slow.
+        modelTimeoutMs: 120_000,
+      }),
+    ]),
+  );
 
-/**
- * Runs one case against the real coach: a `CoachRuntime` on pi-durable `MemoryStorage` and the in-memory workspace
- * store, the same code the Durable Object runs.
- */
-export async function runCase(testCase: EvalCase, options: RunOptions): Promise<CaseOutcome> {
-  const started = Date.now();
-  const timeoutMs = options.timeoutMs ?? 300_000;
-  const config: Partial<CoachConfig> = {
-    provider: options.provider,
-    model: options.model,
-    minTimerIntervalSeconds: 0,
-  };
-  const store = new InMemoryWorkspaceStore();
-  const runtime = await CoachRuntime.open({
-    storage: new MemoryStorage(),
-    store,
-    models: options.models,
-    config,
-  });
-  runtime.resume();
+/** Asks until there is an answer; the case's own timeout ends the wait. */
+const waitFor = <A>(probe: Effect.Effect<A | undefined>): Effect.Effect<A> =>
+  Effect.flatMap(probe, (value) =>
+    value === undefined
+      ? Effect.andThen(
+          Effect.sleep(50),
+          Effect.suspend(() => waitFor(probe)),
+        )
+      : Effect.succeed(value),
+  );
 
-  try {
-    const ids = await applySetup(testCase, runtime);
-    options.onStart?.(testCase);
-    const drive = async (): Promise<{ text: string; source: CaseRun["source"] }> => {
-      const { drive: d } = testCase;
-      switch (d.kind) {
-        case "hype": {
-          const id = ids[d.task];
-          if (!id) throw new Error(`unknown task key ${d.task}`);
-          await runtime.completeTask(id);
-          const hype = await waitFor(
-            async () => {
-              const h = await store.getHype(id);
-              return h?.message ? h : undefined;
-            },
-            timeoutMs,
-            "hype",
-          );
-          return { text: hype.message ?? "", source: hype.source };
-        }
-        case "nudge": {
-          for (const timer of await store.listTimers())
-            await runtime.updateTimer(timer.id, { enabled: false });
-          const timer = await runtime.createTimer({ ...d.timer, intervalSeconds: 1 });
-          const session = await runtime.startSession();
-          const nudge = await waitFor(
-            async () => (await store.listNudges(session.id))[0],
-            timeoutMs,
-            "nudge",
-          );
-          await runtime.updateTimer(timer.id, { enabled: false });
-          return { text: nudge.message, source: nudge.source };
-        }
-        case "wrapup": {
-          const session = await seedSession(runtime, store, d);
-          const ended = await runtime.endSession(timeoutMs);
-          if (ended.debrief === null) {
-            const done = await waitFor(
-              async () => {
-                const s = await store.getSession(session);
-                return s?.debrief ? s : undefined;
-              },
-              timeoutMs,
-              "debrief",
-            );
-            return { text: done.debrief ?? "", source: done.debriefSource };
-          }
-          return { text: ended.debrief, source: ended.debriefSource };
-        }
-      }
-    };
+const createTask = Effect.fnUntraced(function* (title: string) {
+  return (yield* (yield* Coach).createTask({ title })).id;
+});
 
-    const { text, source } = await withTimeout(drive(), timeoutMs, `case ${testCase.id}`);
-    const run: CaseRun = {
-      ids,
-      tasks: await store.listTasks(),
-      text,
-      source,
-      turns: await store.listTurns(500),
-    };
-
-    const failures: string[] = [];
-    const errored = run.turns.filter((t) => t.outcome !== "ok");
-    if (errored.length > 0)
-      failures.push(
-        `model request failed: ${errored.map((t) => `${t.outcome} ${t.error ?? ""}`.trim()).join("; ")}`,
+/** Makes the coach write the case's text the way a user would. */
+const act = Effect.fnUntraced(function* (drive: Drive, ids: CaseRun["ids"]) {
+  const coach = yield* Coach;
+  const store = yield* Store;
+  switch (drive.kind) {
+    case "hype": {
+      const id = ids[drive.task];
+      if (!id) return yield* new CaseError({ message: `unknown task key ${drive.task}` });
+      yield* coach.updateTask(id, { status: "done" });
+      const hype = yield* waitFor(
+        Effect.map(store.hype(id), (found) => (found?.message ? found : undefined)),
       );
-    for (const check of testCase.checks) {
-      const failure = check.run(run);
-      if (failure !== undefined) failures.push(`${check.name}: ${failure}`);
+      return { text: hype.message ?? "", source: hype.source };
     }
-    return { run, failures, durationMs: Date.now() - started, error: null };
-  } catch (error) {
-    return {
-      run: null,
-      failures: [],
-      durationMs: Date.now() - started,
-      error: error instanceof Error ? error.message : String(error),
-    };
-  } finally {
-    await runtime.close().catch(() => undefined);
+    case "nudge": {
+      for (const timer of yield* store.timers) yield* coach.deleteTimer(timer.id);
+      const timer = yield* coach.createTimer({ ...drive.timer, intervalSeconds: 1 });
+      const session = yield* coach.startSession();
+      const nudge = yield* waitFor(Effect.map(store.nudges(session.id), (nudges) => nudges[0]));
+      yield* coach.deleteTimer(timer.id);
+      return { text: nudge.message, source: nudge.source };
+    }
+    case "wrapup": {
+      yield* seedSession(drive);
+      const ended = yield* coach.endSession(Number.POSITIVE_INFINITY);
+      return { text: ended.debrief ?? "", source: ended.debriefSource };
+    }
   }
-}
-
-async function applySetup(
-  testCase: EvalCase,
-  runtime: CoachRuntime,
-): Promise<Record<string, string>> {
-  const ids: Record<string, string> = {};
-  for (const task of testCase.tasks ?? [])
-    ids[task.key] = (await runtime.createTask({ title: task.title })).id;
-  return ids;
-}
+});
 
 /** A session that already ran `focusMinutes` with this history, written straight into the store. */
-async function seedSession(
-  runtime: CoachRuntime,
-  store: InMemoryWorkspaceStore,
-  d: Extract<EvalCase["drive"], { kind: "wrapup" }>,
-): Promise<string> {
+const seedSession = Effect.fnUntraced(function* (drive: Extract<Drive, { kind: "wrapup" }>) {
+  const store = yield* Store;
   const now = Date.now();
-  const startedAt = now - d.focusMinutes * 60_000;
-  const id = "session_eval";
-  await store.insertSession({
-    id,
+  const startedAt = now - drive.focusMinutes * 60_000;
+  const sessionId = "session_eval";
+  yield* store.insertSession({
+    id: sessionId,
     status: "active",
     startedAt,
     endedAt: null,
@@ -180,29 +108,61 @@ async function seedSession(
     debrief: null,
     debriefSource: null,
   });
-  for (const [index, title] of d.completed.entries()) {
-    const task = await runtime.createTask({ title });
-    const completedAt = startedAt + ((index + 1) * (now - startedAt)) / (d.completed.length + 1);
-    await store.updateTask(task.id, {
+  for (const [index, title] of drive.completed.entries()) {
+    const share = (index + 1) / (drive.completed.length + 1);
+    yield* store.updateTask(yield* createTask(title), {
       status: "done",
-      completedAt: Math.round(completedAt),
-      updatedAt: now,
-    } satisfies Partial<Task> & { updatedAt: number });
+      completedAt: Math.round(startedAt + share * (now - startedAt)),
+    });
   }
-  for (const title of d.open) await runtime.createTask({ title });
-  const timers = await store.listTimers();
-  for (const [index, label] of d.breaks.entries()) {
-    const timer = timers.find((t) => t.label === label) ?? timers[0];
-    if (!timer) break;
-    await store.insertNudge({
+  for (const title of drive.open) yield* createTask(title);
+  for (const [index, timerLabel] of drive.breaks.entries())
+    yield* store.insertNudge({
       id: `nudge_eval_${index}`,
-      sessionId: id,
-      timerId: timer.id,
-      timerLabel: label,
+      sessionId,
+      timerId: `timer_eval_${index}`,
+      timerLabel,
       message: "Take a short break.",
       source: "ai",
       firedAt: startedAt + (index + 1) * 600_000,
     });
+});
+
+const runInside = Effect.fnUntraced(function* (testCase: EvalCase) {
+  const ids: Record<string, string> = {};
+  for (const task of testCase.tasks ?? []) ids[task.key] = yield* createTask(task.title);
+  const written = yield* act(testCase.drive, ids);
+  const store = yield* Store;
+  return { ids, tasks: yield* store.tasks, ...written, turns: yield* store.turns(500) };
+});
+
+/** Runs one case against the real coach on an in-memory database: the code the Durable Object runs. */
+export async function runCase(testCase: EvalCase, options: RunOptions): Promise<CaseOutcome> {
+  const started = Date.now();
+  const timeoutMs = options.timeoutMs ?? 300_000;
+  const exit = await Effect.runPromiseExit(
+    runInside(testCase).pipe(
+      Effect.timeoutOrElse({
+        duration: timeoutMs,
+        orElse: () =>
+          Effect.fail(
+            new CaseError({ message: `case ${testCase.id} timed out after ${timeoutMs} ms` }),
+          ),
+      }),
+      Effect.provide(layerCoach(options.model)),
+    ),
+  );
+  const durationMs = Date.now() - started;
+  if (Exit.isFailure(exit))
+    return { run: null, failures: [], durationMs, error: Cause.pretty(exit.cause) };
+
+  const run: CaseRun = exit.value;
+  const failures = run.turns
+    .filter((turn) => turn.outcome !== "ok")
+    .map((turn) => `model request failed: ${turn.outcome} ${turn.error ?? ""}`.trim());
+  for (const check of testCase.checks) {
+    const failure = check.run(run);
+    if (failure !== undefined) failures.push(`${check.name}: ${failure}`);
   }
-  return id;
+  return { run, failures, durationMs, error: null };
 }

@@ -4,19 +4,25 @@ use vpr (pnpm under the hood)
 
 Never change staged state
 
-Layout: `apps/web` (Vite + React SPA), `apps/worker` (Cloudflare-style Worker with one Durable Object per user, run
-on celld), `packages/protocol` (zod contract: domain, HTTP API, WebSocket messages), `packages/coach` (the AI coach
-on pi-durable). The web app builds into `apps/worker/public/`, which the Worker serves as static assets.
+Layout: `apps/web` (Vite + React SPA), `apps/worker` (Cloudflare Worker with one Durable Object per user, and its
+infrastructure in `alchemy.run.ts`), `packages/protocol` (Effect Schema contract: domain, HTTP API, WebSocket messages),
+`packages/coach` (the AI coach as Effect services, on any SQLite), `packages/evals`. The web app builds into
+`apps/worker/public/`, which the Worker serves as static assets.
 
-Docs: `README.md` (overview), `docs/architecture.md` (request flow, object lifecycle, data model, WebSocket
-protocol, durable tasks, celld workarounds, decisions), `docs/deploy.md` (Docker Compose, celld fleet, single VPS, Cloudflare),
-`docs/evals.md` (eval harness, judge, adding a case, latest numbers). Keep them in step with the code.
+Docs: `README.md` (overview), `docs/architecture.md` (request flow, the agent's jobs, data model, WebSocket protocol,
+configuration, decisions), `docs/deploy.md` (Cloudflare, Docker Compose), `docs/evals.md` (eval harness, judge, adding a
+case, latest numbers). Keep them in step with the code.
 
-Setup: copy `apps/worker/.dev.vars.example` to `apps/worker/.dev.vars` and set `GROQ_API_KEY` (keep
-`D1_DEV_MIGRATIONS=apply`). celld must be on PATH or in `~/.local/bin`.
+Setup: copy `apps/worker/.env.example` to `apps/worker/.env` and set `GROQ_API_KEY`.
+
+Only `apps/worker/alchemy.run.ts` may import Alchemy: `src/` has to stay a plain Worker, because the container runs it on
+workerd alone. A new binding or setting goes in `src/env.ts`, `alchemy.run.ts` and `deploy/wrangler.jsonc`.
+
+Work the coach owes the user is a row in its database (`packages/coach/src/coach.ts`): save a job's result in the same
+transaction that makes it no longer due, and give new kinds of jobs a line in `Store.nextDue`.
 
 Accounts (`apps/worker/src/auth.ts`, `identity.ts`): Better Auth 1.7 with passkeys only, users and sessions in the
-D1 database `vitask-auth` (binding `DB`). Visitors start anonymous: a signed `vitask_ws` cookie names their
+D1 database (binding `DB`). Visitors start anonymous: a signed `vitask_ws` cookie names their
 `WorkspaceObject`, no account needed. A user row carries `workspaceId`, the object it owns; signing up adopts the
 visitor's anonymous workspace (user-create hook), and once owned, only that account's session reaches it. Signing in
 from an anonymous browser opens the account's workspace and leaves the anonymous one alone (no merge). Open the app at
@@ -24,17 +30,11 @@ http://localhost:5173 in development: passkeys are bound to `BETTER_AUTH_URL`'s 
 
 - D1 schema: `apps/worker/migrations/NNNN_*.sql`. After changing the auth options,
   `vpr --filter @vitask/worker db:schema` prints the full Better Auth schema to diff against;
-  `test/migrations.test.ts` fails while the files and the options disagree. Apply: `celld dev` applies them itself
-  (`D1_DEV_MIGRATIONS=apply`, a workaround in `src/dev-migrations.ts`: `celld d1` cannot reach a dev database); `db:migrate:local` for `wrangler dev`;
-  `CELLD_BUCKET=s3://... vpr --filter @vitask/worker db:migrate:celld` for a fleet;
-  `db:migrate:cloudflare` for D1.
-- Deploy to celld (details in `docs/deploy.md`): with `GROQ_API_KEY`, `COOKIE_SECRET`, `BETTER_AUTH_SECRET` and
-  `BETTER_AUTH_URL=https://...` in the environment, run
-  `vpr --filter @vitask/worker deploy:celld --bucket s3://...`, then `db:migrate:celld`. The secrets
-  must be random, 32+ chars. Do not put `--` before the celld flags (`celld deploy` rejects it).
-  Nodes behind a TLS proxy need `CELLD_TRUST_FORWARDED_HEADERS=1`, or the same-origin check refuses https requests.
-- Self-host everything on one machine: `cp .env.example .env`, fill it in, `docker compose up -d --build` (celld,
-  RustFS bucket, Caddy; `compose.yaml`). Use your own project name (`-p`) and ports on this machine.
+  `test/migrations.test.ts` fails while the files and the options disagree. Alchemy applies the files; in the
+  container the Worker does (`src/d1-migrations.ts`, which lists them).
+- Deploy (details in `docs/deploy.md`): `vpr --filter @vitask/worker deploy` to Cloudflare, needs a login and
+  `apps/worker/.env.production` (from `.env.example`). On one machine: `cp .env.example .env`, fill it in, `docker compose up -d --build`
+  (workerd, Caddy; `compose.yaml`). Use your own project name (`-p`) and ports on this machine.
 
 - Check everything (format, lint, types; formatter and linter settings live in the root `vite.config.ts`):
 
@@ -54,7 +54,7 @@ vpr fix
 vpr build
 ```
 
-- Run the development servers (Worker on celld at :8790, web dev server at :5173 proxying `/api` and the WebSocket,
+- Run the development servers (Worker on `alchemy dev` at :8790, web dev server at :5173 proxying `/api` and the WebSocket,
   keeping the browser's Host and Origin):
 
 ```bash
@@ -67,19 +67,21 @@ vpr dev
 vpr test
 ```
 
-- Integration test of the Worker on celld with a real model, and the browser end-to-end test (headless Playwright,
-  screenshots to `apps/web/test-results/` or `E2E_SCREENSHOTS`; it signs up, out and in with a passkey on a CDP
-  virtual authenticator):
+- Integration test of the Worker (kills and restarts the server; the first form needs `vpr build` before it, the second
+  Docker), and the browser end-to-end test (headless Playwright, screenshots to `apps/web/test-results/` or
+  `E2E_SCREENSHOTS`; it signs up, out and in with a passkey on a CDP virtual authenticator). None needs a key; with
+  `GROQ_API_KEY` set the browser test uses the real model:
 
 ```bash
 vpr --filter @vitask/worker test:integration
+vpr --filter @vitask/worker test:integration:container
 vpr --filter @vitask/web test:e2e
-E2E_BASE_URL=https://localhost:8443 vpr --filter @vitask/web test:e2e   # against a running deployment
+E2E_BASE_URL=https://localhost:8443 vpr --filter @vitask/web test:e2e   # against a running deployment, real model only
 ```
 
-- Coach evals (`packages/evals`): the real coach on pi-durable `MemoryStorage` against a golden dataset, with
+- Coach evals (`packages/evals`): the real coach on an in-memory database against a golden dataset, with
   deterministic checks and an LLM judge for text quality. Reports go to `packages/evals/reports/` (git-ignored except
-  `baseline.*`). Real runs read `GROQ_API_KEY` from the env or `apps/worker/.dev.vars`; five short cases use several
+  `baseline.*`). Real runs read `GROQ_API_KEY` from the env or `apps/worker/.env`; five short cases use several
   thousand tokens of the free Groq tier's 200k a day (quota refusals are reported as errors, not failures).
   `eval:faux` needs no key and runs in CI.
 
@@ -91,11 +93,9 @@ vpr eval --cases hype-injected,wrapup-grounded  # also --category, --limit, --mo
                                                 # --concurrency, --min-pass-rate, --name, --out (see --help)
 ```
 
-- CI (`.github/workflows/ci.yml`): check, unit tests, build and `eval:faux` on every push and PR; with the
-  `GROQ_API_KEY` secret also the Worker integration test and the web e2e on celld 0.6.3. Real-model evals
-  never run in CI, to save Groq's free daily quota: run them locally.
-
-<!-- intent-skills:start -->
+- CI (`.github/workflows/ci.yml`): check, unit tests, build, `eval:faux` and both integration tests on every push and
+  PR; with the `GROQ_API_KEY` secret also the web e2e with the real model. Real-model evals never run in CI, to save
+  Groq's free daily quota: run them locally.
 
 ## Skill Loading
 

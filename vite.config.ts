@@ -4,8 +4,7 @@ export default defineConfig({
   fmt: {
     ignorePatterns: [
       "apps/worker/public/**",
-      "**/.celld/**",
-      "**/.wrangler/**",
+      "**/.alchemy/**",
       // Generated eval reports.
       "packages/evals/reports/**",
     ],

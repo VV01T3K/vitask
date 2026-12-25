@@ -1,22 +1,21 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { DATASET } from "../src/dataset.ts";
+import { fauxCoach, fauxJudge } from "../src/faux.ts";
 import { parseVerdict } from "../src/judge.ts";
-import { fauxModels } from "../src/models.ts";
 import { installRateLimitedFetch, parseResetMs } from "../src/ratelimit.ts";
 import { percentile, runSuite } from "../src/runner.ts";
 import { CATEGORIES, type EvalCase } from "../src/types.ts";
 
-function suite(cases: EvalCase[], override?: string) {
-  const faux = fauxModels();
-  return runSuite(cases, {
-    models: faux.models,
-    target: { provider: faux.provider, model: faux.coachModel },
-    judge: { provider: faux.provider, model: faux.judgeModel },
-    concurrency: 1,
+function suite(cases: readonly EvalCase[], override?: string) {
+  const [first, ...rest] = cases;
+  if (!first) throw new Error("no cases");
+  return runSuite([first, ...rest], {
+    model: fauxCoach(override),
+    judge: fauxJudge,
+    concurrency: 4,
     budgetUsd: 1,
     timeoutMs: 20_000,
-    onStart: (testCase) => faux.load(testCase, override),
   });
 }
 
@@ -38,7 +37,7 @@ describe("dataset", () => {
 
 describe("harness on the faux model", () => {
   it("passes every case", async () => {
-    const result = await suite([...DATASET]);
+    const result = await suite(DATASET);
     const failed = result.results.filter((r) => r.status !== "pass");
     expect(failed.map((r) => `${r.id}: ${r.error ?? r.failures.join("; ")}`)).toEqual([]);
     expect(result.summary.passRate).toBe(1);
@@ -72,10 +71,8 @@ describe("harness on the faux model", () => {
   });
 
   it("skips cases once the budget is spent", async () => {
-    const faux = fauxModels();
     const result = await runSuite([byId("hype-release")], {
-      models: faux.models,
-      target: { provider: faux.provider, model: faux.coachModel },
+      model: fauxCoach(),
       judge: null,
       concurrency: 1,
       budgetUsd: 0,

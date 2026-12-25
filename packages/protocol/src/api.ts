@@ -1,125 +1,182 @@
-import { z } from "zod";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
+import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
+import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
+import * as Schema from "effect/Schema";
 
 import {
   BudgetStatus,
   CareTimer,
+  EstimateMinutes,
   HexColor,
   Hype,
   Id,
-  LIMITS,
   Nudge,
   Session,
   Task,
+  TaskNotes,
+  TaskStatus,
+  TaskTitle,
   TimerIcon,
+  TimerInstructions,
+  TimerInterval,
+  TimerLabel,
+  TimerPurpose,
   TurnLogEntry,
 } from "./domain.ts";
+import { failure } from "./errors.ts";
 
 /** Bumped on any breaking change to the HTTP API or the WebSocket messages. */
 export const PROTOCOL_VERSION = 2;
 
-const title = z.string().trim().min(1).max(LIMITS.taskTitle);
-const minutes = z.number().int().min(1).max(LIMITS.estimateMinutes);
+/** Bodies are closed: a field this contract does not know is an error, on both sides. */
+export const STRICT = { onExcessProperty: "error" } as const;
 
-export const CreateTaskBody = z.strictObject({
+const notEmpty = Schema.makeFilter<object>((body) =>
+  Object.keys(body).length > 0 ? undefined : "Nothing to update",
+);
+const optional = Schema.optionalKey;
+
+export const CreateTaskBody = Schema.Struct({
   /**
    * Chosen by the client, so its optimistic copy and the server's `task.upserted` are the same task whichever
    * arrives first. Creating an id that exists returns that task (a retry is safe).
    */
-  id: z
-    .string()
-    .regex(/^task_[\w-]{8,59}$/)
-    .optional(),
-  title,
-  notes: z.string().max(LIMITS.taskNotes).optional(),
-  parentId: Id.nullable().optional(),
-  estimateMinutes: minutes.nullable().optional(),
+  id: optional(Schema.String.check(Schema.isPattern(/^task_[\w-]{8,59}$/))),
+  title: Schema.Trim.pipe(Schema.decodeTo(TaskTitle)),
+  notes: optional(TaskNotes),
+  parentId: optional(Schema.NullOr(Id)),
+  estimateMinutes: optional(Schema.NullOr(EstimateMinutes)),
 });
-export type CreateTaskBody = z.infer<typeof CreateTaskBody>;
+export type CreateTaskBody = typeof CreateTaskBody.Type;
 
-export const UpdateTaskBody = z
-  .strictObject({
-    title: title.optional(),
-    notes: z.string().max(LIMITS.taskNotes).optional(),
-    status: z.enum(["open", "done"]).optional(),
-    estimateMinutes: minutes.nullable().optional(),
-    order: z.number().finite().optional(),
-  })
-  .refine((body) => Object.keys(body).length > 0, "Nothing to update");
-export type UpdateTaskBody = z.infer<typeof UpdateTaskBody>;
+export const UpdateTaskBody = Schema.Struct({
+  title: optional(Schema.Trim.pipe(Schema.decodeTo(TaskTitle))),
+  notes: optional(TaskNotes),
+  status: optional(TaskStatus),
+  estimateMinutes: optional(Schema.NullOr(EstimateMinutes)),
+  order: optional(Schema.Finite),
+}).check(notEmpty);
+export type UpdateTaskBody = typeof UpdateTaskBody.Type;
 
 const timerFields = {
-  label: z.string().trim().min(1).max(LIMITS.timerLabel),
-  purpose: z.string().max(LIMITS.timerPurpose),
-  instructions: z.string().max(LIMITS.timerInstructions),
-  intervalSeconds: z
-    .number()
-    .int()
-    .min(LIMITS.timerIntervalSeconds.min)
-    .max(LIMITS.timerIntervalSeconds.max),
-  enabled: z.boolean(),
-  icon: TimerIcon,
-  color: HexColor,
+  label: Schema.Trim.pipe(Schema.decodeTo(TimerLabel)),
+  purpose: optional(TimerPurpose),
+  instructions: optional(TimerInstructions),
+  intervalSeconds: TimerInterval,
+  enabled: optional(Schema.Boolean),
+  icon: optional(TimerIcon),
+  color: optional(HexColor),
 };
 
-export const CreateTimerBody = z.strictObject({
+export const CreateTimerBody = Schema.Struct(timerFields);
+export type CreateTimerBody = typeof CreateTimerBody.Type;
+
+export const UpdateTimerBody = Schema.Struct({
   ...timerFields,
-  purpose: timerFields.purpose.optional(),
-  instructions: timerFields.instructions.optional(),
-  enabled: timerFields.enabled.optional(),
-  icon: timerFields.icon.optional(),
-  color: timerFields.color.optional(),
-});
-export type CreateTimerBody = z.infer<typeof CreateTimerBody>;
+  label: optional(timerFields.label),
+  intervalSeconds: optional(TimerInterval),
+}).check(notEmpty);
+export type UpdateTimerBody = typeof UpdateTimerBody.Type;
 
-export const UpdateTimerBody = z
-  .strictObject({
-    label: timerFields.label.optional(),
-    purpose: timerFields.purpose.optional(),
-    instructions: timerFields.instructions.optional(),
-    intervalSeconds: timerFields.intervalSeconds.optional(),
-    enabled: timerFields.enabled.optional(),
-    icon: timerFields.icon.optional(),
-    color: timerFields.color.optional(),
-  })
-  .refine((body) => Object.keys(body).length > 0, "Nothing to update");
-export type UpdateTimerBody = z.infer<typeof UpdateTimerBody>;
-
-export const TurnLogQuery = z.object({
-  limit: z.coerce.number().int().min(1).max(500).default(100),
-});
-
-export const Snapshot = z.object({
-  protocol: z.literal(PROTOCOL_VERSION),
-  tasks: z.array(Task),
-  timers: z.array(CareTimer),
-  session: Session.nullable(),
+export const Snapshot = Schema.Struct({
+  protocol: Schema.Literal(PROTOCOL_VERSION),
+  tasks: Schema.Array(Task),
+  timers: Schema.Array(CareTimer),
+  session: Schema.NullOr(Session),
   /** Nudges of the current or most recent session, newest last. */
-  nudges: z.array(Nudge),
-  hypes: z.array(Hype),
+  nudges: Schema.Array(Nudge),
+  hypes: Schema.Array(Hype),
   budget: BudgetStatus,
 });
-export type Snapshot = z.infer<typeof Snapshot>;
+export type Snapshot = typeof Snapshot.Type;
 
-export const TurnLogResponse = z.object({ turns: z.array(TurnLogEntry) });
+export const TurnLogResponse = Schema.Struct({ turns: Schema.Array(TurnLogEntry) });
 
-export const ErrorCode = z.enum([
-  "bad_request",
-  "unauthorized",
-  "forbidden_origin",
-  "not_found",
-  "conflict",
-  "no_active_session",
-  "limit_reached",
-  "internal",
-]);
-export type ErrorCode = z.infer<typeof ErrorCode>;
+const BadRequest = failure("bad_request", 400);
+const NotFound = failure("not_found", 404);
+const LimitReached = failure("limit_reached", 409);
+const NoActiveSession = failure("no_active_session", 409);
 
-/** Every non-2xx JSON response, and the payload of a WebSocket `error` message. */
-export const ApiError = z.object({
-  error: z.object({
-    code: ErrorCode,
-    message: z.string(),
-    issues: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
-  }),
-});
-export type ApiError = z.infer<typeof ApiError>;
+/** Turns a request that does not match the contract into a `bad_request` that names the fields. */
+export class InvalidRequests extends HttpApiMiddleware.Service<InvalidRequests>()(
+  "@vitask/protocol/InvalidRequests",
+  { error: BadRequest },
+) {}
+
+const params = { id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/)) };
+const created = HttpApiSchema.status(201);
+
+/** Everything a user can do in their workspace. Health and sign-in are the Worker's own and not listed here. */
+export const WorkspaceApi = HttpApi.make("vitask")
+  .add(
+    HttpApiGroup.make("workspace", { topLevel: true }).add(
+      HttpApiEndpoint.get("snapshot", "/snapshot", { success: Snapshot }),
+      HttpApiEndpoint.get("turns", "/turns", {
+        query: {
+          limit: optional(
+            Schema.FiniteFromString.check(
+              Schema.isInt(),
+              Schema.isBetween({ minimum: 1, maximum: 500 }),
+            ),
+          ),
+        },
+        success: TurnLogResponse,
+      }),
+      HttpApiEndpoint.post("startSession", "/session/start", { success: Session }),
+      HttpApiEndpoint.post("endSession", "/session/end", {
+        success: Session,
+        error: NoActiveSession,
+      }),
+    ),
+    HttpApiGroup.make("tasks")
+      .add(
+        HttpApiEndpoint.post("create", "/", {
+          payload: CreateTaskBody,
+          success: Task.pipe(created),
+          error: [NotFound, LimitReached],
+        }),
+        HttpApiEndpoint.patch("update", "/:id", {
+          params,
+          payload: UpdateTaskBody,
+          success: Task,
+          error: NotFound,
+        }),
+        HttpApiEndpoint.post("complete", "/:id/complete", {
+          params,
+          success: Task,
+          error: NotFound,
+        }),
+        HttpApiEndpoint.delete("remove", "/:id", {
+          params,
+          success: HttpApiSchema.NoContent,
+          error: NotFound,
+        }),
+      )
+      .prefix("/tasks"),
+    HttpApiGroup.make("timers")
+      .add(
+        HttpApiEndpoint.post("create", "/", {
+          payload: CreateTimerBody,
+          success: CareTimer.pipe(created),
+          error: [BadRequest, LimitReached],
+        }),
+        HttpApiEndpoint.patch("update", "/:id", {
+          params,
+          payload: UpdateTimerBody,
+          success: CareTimer,
+          error: [BadRequest, NotFound],
+        }),
+        HttpApiEndpoint.delete("remove", "/:id", {
+          params,
+          success: HttpApiSchema.NoContent,
+          error: NotFound,
+        }),
+      )
+      .prefix("/timers"),
+  )
+  .middleware(InvalidRequests)
+  .prefix("/api")
+  .annotate(HttpApi.ParseOptions, STRICT)
+  .annotate(HttpApi.HeadersParseOptions, {});
