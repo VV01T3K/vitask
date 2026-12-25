@@ -87,8 +87,8 @@ async function alchemy(env) {
     log: () => log,
     launch() {
       child = spawn(
-        join(workerDir, "node_modules/.bin/alchemy"),
-        ["dev", "--stage", "test", "--no-input"],
+        join(workerDir, "node_modules/.bin/bun"),
+        ["run", "alchemy", "dev", "--stage", "test", "--no-input"],
         {
           cwd: workerDir,
           stdio: ["ignore", "pipe", "pipe"],
