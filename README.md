@@ -107,13 +107,13 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 | Agents   | MCP TypeScript SDK 2; Better Auth as the OAuth 2.1 provider                   |
 | Contract | `packages/protocol`: Effect Schema for the domain, HTTP API and WebSocket     |
 | Web      | React 19, Vite, Tailwind CSS 4, no router or data library (one reducer store) |
-| Tooling  | pnpm workspaces, vite-plus (`vp`, `vpr` = `vp run`) for format, lint, test    |
+| Tooling  | Bun workspaces, vite-plus (`vp`, `vpr` = `vp run`) for format, lint, test     |
 | Tests    | Vitest (via vite-plus), Playwright e2e with a virtual WebAuthn authenticator  |
 
 ## Run it locally
 
 Needs Node 24.11 or newer (24 or 26), the vite-plus CLI (`vp`) and a [Groq API key](https://console.groq.com/keys) (the free
-tier works). No Cloudflare account. Alchemy runs on Bun, which `vp install` brings along.
+tier works). No Cloudflare account. Alchemy runs on Bun, which `vp` brings along.
 
 ```bash
 vp install

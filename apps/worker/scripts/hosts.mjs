@@ -86,23 +86,19 @@ async function alchemy(env) {
     base,
     log: () => log,
     launch() {
-      child = spawn(
-        join(workerDir, "node_modules/.bin/bun"),
-        ["run", "alchemy", "dev", "--stage", "test", "--no-input"],
-        {
-          cwd: workerDir,
-          stdio: ["ignore", "pipe", "pipe"],
-          env: {
-            ...process.env,
-            PORT: String(port),
-            ALCHEMY_DIR: data,
-            BETTER_AUTH_URL: base,
-            DO_NOT_TRACK: "1",
-            NO_COLOR: "1",
-            ...env,
-          },
+      child = spawn("bun", ["run", "alchemy", "dev", "--stage", "test", "--no-input"], {
+        cwd: workerDir,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          PORT: String(port),
+          ALCHEMY_DIR: data,
+          BETTER_AUTH_URL: base,
+          DO_NOT_TRACK: "1",
+          NO_COLOR: "1",
+          ...env,
         },
-      );
+      });
       for (const stream of [child.stdout, child.stderr])
         stream.on("data", (chunk) => (log += chunk));
     },
