@@ -1,6 +1,7 @@
 import { type ConnectedAgentsResponse, PROTOCOL_VERSION, WS_PATH } from "@vitask/protocol";
 import * as Effect from "effect/Effect";
 
+import { agentFile, isAgentFile } from "./agent-files.ts";
 import { disconnectAgent, listAgents } from "./agents.ts";
 import { accountsFor, createAuth, type Auth, type AuthSettings } from "./auth.ts";
 import { applyMigrations } from "./d1-migrations.ts";
@@ -63,6 +64,8 @@ const handleAgents = Effect.fnUntraced(function* (request: Request, auth: Auth, 
 const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
   const { auth, settings } = yield* openApp(env);
   const { pathname } = new URL(request.url);
+  const file = agentFile(request, settings.appUrl);
+  if (file) return file;
   if (
     pathname === AUTH_PATH ||
     pathname.startsWith(`${AUTH_PATH}/`) ||
@@ -120,6 +123,7 @@ export default {
       pathname === "/api" ||
       pathname.startsWith("/api/") ||
       pathname === MCP_PATH ||
+      isAgentFile(pathname) ||
       pathname.startsWith(DISCOVERY_PATH)
     )
       return Effect.runPromise(answer(request, env));

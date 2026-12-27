@@ -15,8 +15,8 @@ model, the WebSocket protocol, identity, and the decisions behind them.
 
 ## Request flow
 
-1. The browser loads the SPA from static assets (single-page-application fallback). Only `/api/*`, `/mcp`
-   and `/.well-known/*` run the Worker.
+1. The browser loads the SPA from static assets (single-page-application fallback). Only `/api/*`, `/mcp`,
+   `/.well-known/*` and the files for agents run the Worker.
 2. `GET /api/health` answers without auth. Every other `/api/*` request gets the per-isolate Better Auth instance and
    the checked settings (`openApp` in `src/index.ts`); a missing setting is answered with a 500 that names it.
 3. `/api/auth/*` goes to Better Auth's handler (passkey registration and sign-in, session, sign-out, and the sign-in for
@@ -87,6 +87,18 @@ Claude, ChatGPT, Cursor or any other MCP client can work in a user's workspace. 
 **Every request** to `/mcp` (`src/mcp.ts`) checks the token and then that the user's consent is still there
 (`src/agents.ts`), so disconnecting an agent works at once although its token is still valid. The MCP protocol runs in
 the Worker; a tool call goes on to the `WorkspaceObject` by RPC (`runTool`). Nothing is kept between requests.
+
+**Files for agents** (`src/agent-files.ts`), written by the Worker because they name the deployment's own address:
+
+| Path                                               | Tells                                                                     |
+| -------------------------------------------------- | ------------------------------------------------------------------------- |
+| `/auth.md`                                         | How an agent gets access                                                  |
+| `/llms.txt`                                        | What the site is, and the tools                                           |
+| `/mcp/server-card`, `/.well-known/ai-catalog.json` | The same for programs: an MCP server card, and the catalog that lists it |
+
+`/auth.md` describes the sign-in above. It says plainly that vitask does not support the
+[agentic registration](https://workos.com/auth-md) that the file name comes from, where an agent makes an account without
+a browser: every agent here is let in by its user.
 
 **Tools** (`src/tools.ts`): `get_workspace`, `add_tasks`, `update_task`, `delete_task`, `add_timer`, `update_timer`,
 `delete_timer`, `start_session`, `end_session`. They call the same coach as the HTTP API, with the same limits.

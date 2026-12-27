@@ -11,6 +11,7 @@ import { STRICT } from "@vitask/protocol";
 import { APIError } from "better-auth/api";
 import * as Schema from "effect/Schema";
 
+import { MCP_VERSION } from "./agent-files.ts";
 import { connectedAgent } from "./agents.ts";
 import { AGENT_SCOPE, type Auth, mcpUrl } from "./auth.ts";
 import { type ToolName, TOOLS } from "./tools.ts";
@@ -36,7 +37,7 @@ const inputs = Object.fromEntries(
 
 function serverFor(workspace: DurableObjectStub<WorkspaceObject>, agentName: string): McpServer {
   const server = new McpServer(
-    { name: "vitask", title: "vitask", version: "3" },
+    { name: "vitask", title: "vitask", version: MCP_VERSION },
     { instructions: INSTRUCTIONS },
   );
   for (const [name, tool] of Object.entries(TOOLS) as [ToolName, (typeof TOOLS)[ToolName]][])
