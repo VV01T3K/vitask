@@ -75,14 +75,25 @@ try {
     await page.getByText("live", { exact: true }).waitFor({ timeout: 15_000 });
   });
 
+  // Slow saves, so the next steps complete a task, and enter another, while one is still on its way.
+  await page.route("**/api/tasks", async (route) => {
+    await new Promise((done) => setTimeout(done, 1_000));
+    await route.continue();
+  });
+
   await step("add a task and complete it", async () => {
     const input = page.getByRole("textbox", { name: "Add task" });
     await input.fill("Write the quarterly report");
     await input.press("Enter");
+    // The page shows it as done at once; the server follows.
+    const completed = page.waitForResponse((response) => response.url().endsWith("/complete"), {
+      timeout: 10_000,
+    });
     await page.getByRole("button", { name: "Mark Write the quarterly report complete" }).click();
     await page
       .getByRole("button", { name: "Mark Write the quarterly report not done" })
       .waitFor({ timeout: 10_000 });
+    await completed;
     const reloaded = await (await page.request.get(`${base}/api/snapshot`)).json();
     const saved = reloaded.tasks.find((t) => t.title === "Write the quarterly report");
     if (saved?.status !== "done") throw new Error(`server has ${JSON.stringify(saved)}`);
@@ -109,11 +120,6 @@ try {
 
   await step("add two more tasks", async () => {
     const input = page.getByRole("textbox", { name: "Add task" });
-    // Slow saves, so the second task is entered while the first is still on its way.
-    await page.route("**/api/tasks", async (route) => {
-      await new Promise((done) => setTimeout(done, 500));
-      await route.continue();
-    });
     const titles = ["Prepare the demo", "Reply to the design review"];
     const saved = page.waitForResponse(
       (response) => response.request().postDataJSON()?.title === titles[1],

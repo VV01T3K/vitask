@@ -42,7 +42,6 @@ export function TaskItem({ task, steps, hype, pending, now }: TaskItemProps) {
           )}
         >
           <CompleteButton
-            disabled={isPending}
             label={task.title}
             onComplete={() => void actions.completeTask(task.id)}
           />
@@ -114,12 +113,10 @@ export function TaskItem({ task, steps, hype, pending, now }: TaskItemProps) {
 
 function CompleteButton({
   label,
-  disabled,
   onComplete,
   small,
 }: {
   label: string;
-  disabled: boolean;
   onComplete: () => void;
   small?: boolean;
 }) {
@@ -127,7 +124,7 @@ function CompleteButton({
   const { particles, burst } = useParticleBurst();
 
   function handle() {
-    if (completing || disabled) return;
+    if (completing) return;
     setCompleting(true);
     burst();
     // Let the check and burst play before the row moves to "completed".
@@ -257,7 +254,6 @@ function StepRow({ step, pending }: { step: Task; pending: boolean }) {
         <ReopenButton label={step.title} onReopen={() => void actions.reopenTask(step.id)} small />
       ) : (
         <CompleteButton
-          disabled={pending}
           label={step.title}
           onComplete={() => void actions.completeTask(step.id)}
           small
