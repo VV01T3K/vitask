@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
-import { useNow } from "../../hooks/useNow.ts";
+import { useServerNow } from "../../hooks/useServerNow.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
 import type { State } from "../../state/types.ts";
 import { isPendingOp, taskTree, viewTasks } from "../../state/view.ts";
@@ -11,15 +11,36 @@ import { TaskItem } from "./TaskItem.tsx";
 const selectOps = (state: State) => state.ops;
 const selectServer = (state: State) => state.server;
 
+/** Lets the check and burst play before a finished task moves to "completed". */
+const FINISH_MS = 350;
+
 export function TasksPanel() {
   const actions = useActions();
   const ops = useAppState(selectOps);
   const server = useAppState(selectServer);
-  const now = useNow(30_000);
+  const now = useServerNow(30_000);
   const state = useMemo(() => ({ ops, server }), [ops, server]);
-  const { open, done } = useMemo(() => taskTree(viewTasks(state)), [state]);
+  /** Finished, but still shown in their place. */
+  const [finishing, setFinishing] = useState<ReadonlySet<string>>(new Set());
+  const { open, done } = useMemo(
+    () =>
+      taskTree(
+        viewTasks(state).map((task) =>
+          finishing.has(task.id) ? { ...task, status: "open" } : task,
+        ),
+      ),
+    [state, finishing],
+  );
   const hypes = server?.hypes ?? [];
   const pending = (id: string) => isPendingOp(state, id);
+  const complete = (id: string) => {
+    void actions.completeTask(id);
+    setFinishing((ids) => new Set(ids).add(id));
+    window.setTimeout(
+      () => setFinishing((ids) => new Set([...ids].filter((other) => other !== id))),
+      FINISH_MS,
+    );
+  };
 
   return (
     <section aria-labelledby="tasks-heading" className="flex min-w-0 flex-col gap-3">
@@ -47,9 +68,11 @@ export function TasksPanel() {
         ) : null}
         {open.map(({ task, steps }) => (
           <TaskItem
+            finishing={finishing}
             hype={undefined}
             key={task.id}
             now={now}
+            onComplete={complete}
             pending={pending}
             steps={steps}
             task={task}
@@ -68,9 +91,11 @@ export function TasksPanel() {
         ) : null}
         {done.map(({ task, steps }) => (
           <TaskItem
+            finishing={finishing}
             hype={hypes.find((hype) => hype.taskId === task.id)}
             key={task.id}
             now={now}
+            onComplete={complete}
             pending={pending}
             steps={steps}
             task={task}

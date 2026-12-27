@@ -42,7 +42,8 @@ Every response carries security headers: the asset server adds those in `apps/we
 and `withSecurityHeaders` (`src/http.ts`) adds them to what the Worker answers. The page may only run scripts from its own
 files, so nothing goes inline in `index.html`.
 
-All user actions go over HTTP; those on tasks and timers are applied optimistically in the client. The WebSocket only
+All user actions go over HTTP; those on tasks and timers are applied optimistically in the client, which sends the ones
+on the same task or timer one after the other, in the order they were made. The WebSocket only
 carries changes from the server.
 
 ## The agent's work: the database is the to-do list
@@ -155,12 +156,14 @@ workerd alone has no way to, so in the self-hosting container the Worker does it
 
 Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server refuses other versions.
 
-- On connect the server sends `hello` with a full `Snapshot`. After that, one event per change: `task.upserted`,
+- On connect the server sends `hello` with a full `Snapshot`, in the transaction that read it, so every later change
+  comes after it. It holds the server's clock, for countdowns on a computer whose own clock is off. Then, one event per change: `task.upserted`,
   `task.deleted`, `timer.upserted`, `timer.deleted`, `session.updated`, `nudge`, `hype`, `turn.logged`,
   `budget.updated`, `agent.change` (also when one is undone).
 - Client messages: `ping` (answered with `pong`, without waking a hibernating object) and `resync` (answered with a new
   `hello`). Anything else gets an `error`.
-- No replay. A client that reconnects asks for `resync` and replaces its copy. The client
+- No replay. A client that reconnects replaces its copy with the new `hello`; one that gets a message it cannot read asks
+  for a `resync`. The client
   (`apps/web/src/state/socket.ts`) reconnects with jittered backoff, retries at once when the tab becomes visible or
   the browser comes online, and pings to detect dead connections.
 - The sockets are hibernatable (`ctx.acceptWebSocket`); broadcasts go to `ctx.getWebSockets()`.

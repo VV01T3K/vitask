@@ -125,7 +125,7 @@ export class WorkspaceObject extends DurableObject<Env> {
     const { tag, expiresAt } = admission(request);
     this.ctx.acceptWebSocket(server, [tag]);
     server.serializeAttachment({ expiresAt });
-    server.send(await this.#hello());
+    await this.#greet(server);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -134,11 +134,12 @@ export class WorkspaceObject extends DurableObject<Env> {
     for (const socket of this.ctx.getWebSockets(socketTag(sessionId))) closeSocket(socket);
   }
 
-  #hello(): Promise<string> {
+  #greet(socket: WebSocket): Promise<void> {
     return this.#runtime.runPromise(
-      Effect.map(
-        Effect.flatMap(Coach, (coach) => coach.snapshot),
-        (snapshot) => text({ type: "hello", protocol: PROTOCOL_VERSION, snapshot }),
+      Coach.use((coach) =>
+        coach.withSnapshot((snapshot) =>
+          socket.send(text({ type: "hello", protocol: PROTOCOL_VERSION, snapshot })),
+        ),
       ),
     );
   }
@@ -161,7 +162,7 @@ export class WorkspaceObject extends DurableObject<Env> {
       case "ping":
         return socket.send(text({ type: "pong" }));
       case "resync":
-        return socket.send(await this.#hello());
+        return this.#greet(socket);
     }
   }
 

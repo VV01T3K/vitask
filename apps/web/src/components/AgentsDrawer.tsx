@@ -2,6 +2,8 @@ import type { AgentChange, ConnectedAgent } from "@vitask/protocol";
 import { Bot, Check, Copy, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { useLiveLoad } from "../hooks/useLiveLoad.ts";
+import { useServerNow } from "../hooks/useServerNow.ts";
 import { describeChange } from "../lib/changes.ts";
 import { describeError } from "../lib/errors.ts";
 import { relTime } from "../lib/format.ts";
@@ -41,6 +43,7 @@ function Connections() {
   const headingId = useId();
   const [agents, setAgents] = useState<readonly ConnectedAgent[] | null>(null);
   const [error, setError] = useState<UiError | null>(null);
+  const now = useServerNow(30_000);
 
   const load = useCallback(async () => {
     const answer = await actions.connectedAgents();
@@ -58,8 +61,9 @@ function Connections() {
   }, [load]);
 
   async function disconnect(id: string) {
-    setError(await actions.disconnectAgent(id));
+    const failure = await actions.disconnectAgent(id);
     await load();
+    if (failure) setError(failure);
   }
 
   return (
@@ -86,7 +90,7 @@ function Connections() {
               <div className="min-w-0 flex-1">
                 <p className="text-vitask-text-primary truncate text-[13px]">{agent.name}</p>
                 <p className="text-vitask-text-tertiary text-xs">
-                  connected {relTime(agent.connectedAt, Date.now())}
+                  connected {relTime(agent.connectedAt, now)}
                 </p>
               </div>
               <button
@@ -106,15 +110,11 @@ function Connections() {
 }
 
 function Changes() {
-  const actions = useActions();
   const changes = useAppState(selectChanges);
   const loaded = useAppState(selectLoaded);
-  const [error, setError] = useState<UiError | null>(null);
+  const error = useLiveLoad("loadChanges");
+  const now = useServerNow(30_000);
   const headingId = useId();
-
-  useEffect(() => {
-    void actions.loadChanges().then(setError);
-  }, [actions]);
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
@@ -123,22 +123,23 @@ function Changes() {
       {loaded && changes.length === 0 ? <Empty>// nothing yet.</Empty> : null}
       <ul className="flex flex-col">
         {changes.map((change) => (
-          <ChangeRow change={change} key={change.id} />
+          <ChangeRow change={change} key={change.id} now={now} />
         ))}
       </ul>
     </section>
   );
 }
 
-function ChangeRow({ change }: { change: AgentChange }) {
+function ChangeRow({ change, now }: { change: AgentChange; now: number }) {
   const actions = useActions();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<UiError | null>(null);
   const what = describeChange(change);
   const undone = change.undoneAt !== null;
 
   async function undo() {
     setBusy(true);
-    await actions.undoChange(change.id);
+    setError(await actions.undoChange(change.id));
     setBusy(false);
   }
 
@@ -154,9 +155,14 @@ function ChangeRow({ change }: { change: AgentChange }) {
           {what}
         </p>
         <p className="text-vitask-text-tertiary text-xs">
-          {change.agentName}, {relTime(change.at, Date.now())}
+          {change.agentName}, {relTime(change.at, now)}
           {undone ? ", undone" : ""}
         </p>
+        {error ? (
+          <p className="text-vitask-coral text-xs" role="alert">
+            {describeError(error)}
+          </p>
+        ) : null}
       </div>
       {change.undoable ? (
         <button

@@ -91,6 +91,7 @@ export function turn(overrides: Partial<TurnLogEntry> = {}): TurnLogEntry {
 export function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
     protocol: 3,
+    now: 1_000,
     tasks: [task()],
     timers: [timer()],
     session: null,

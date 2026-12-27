@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } fr
 import { toast } from "sonner";
 
 import { authClient, reloadWorkspace } from "../state/auth.ts";
-import { buttonClass, cx, ErrorText, useDialogFocus } from "./ui.tsx";
+import { buttonClass, cx, ErrorText } from "./ui.tsx";
 
 type Busy = "create" | "sign-in" | "add" | "sign-out" | null;
 type AuthResult = { error: { message?: string; code?: string } | null };
@@ -35,6 +35,51 @@ export function MenuButton({
       {children}
     </button>
   );
+}
+
+const FOCUSABLE =
+  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+/** Keeps Tab inside `container`, closes on Escape and gives focus back to the opener on unmount. */
+function useDialogFocus(onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const container = ref.current;
+    if (container && !container.contains(document.activeElement)) {
+      (
+        container.querySelector<HTMLElement>("[autofocus]") ??
+        container.querySelector<HTMLElement>(FOCUSABLE)
+      )?.focus();
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close.current();
+        return;
+      }
+      if (event.key !== "Tab" || !container) return;
+      const items = [...container.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      opener?.focus?.();
+    };
+  }, []);
+  return ref;
 }
 
 /** The header's account control: save the anonymous workspace to an account, or manage the signed-in one. */

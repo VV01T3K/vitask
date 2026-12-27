@@ -55,10 +55,14 @@ export type State = {
   firing: Record<string, Nudge>;
 };
 
+/** Everything after the greeting, which is a snapshot. */
+export type LiveMessage = Exclude<ServerMessage, { type: "hello" }>;
+
 export type Action =
   | { type: "connection"; connection: Connection }
-  | { type: "message"; message: ServerMessage }
-  | { type: "snapshot"; snapshot: Snapshot; clockOffsetMs?: number }
+  | { type: "message"; message: LiveMessage }
+  /** `receivedAt` is by the local clock. */
+  | { type: "snapshot"; snapshot: Snapshot; receivedAt: number }
   | { type: "op.begin"; op: Op }
   | { type: "op.commit"; opId: string; result: OpResult }
   | { type: "op.rollback"; opId: string }

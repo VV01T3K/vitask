@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { useAlarm } from "../../hooks/useAlarm.ts";
-import { useNow } from "../../hooks/useNow.ts";
+import { useServerNow } from "../../hooks/useServerNow.ts";
 import { describeError } from "../../lib/errors.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
 import type { State } from "../../state/types.ts";
@@ -16,19 +16,19 @@ import { TimerModal } from "./TimerModal.tsx";
 const selectOps = (state: State) => state.ops;
 const selectServer = (state: State) => state.server;
 const selectFiring = (state: State) => state.firing;
-const selectOffset = (state: State) => state.clockOffsetMs;
 
 export function TimersPanel() {
   const actions = useActions();
   const ops = useAppState(selectOps);
   const server = useAppState(selectServer);
   const firing = useAppState(selectFiring);
-  const offset = useAppState(selectOffset);
-  const now = useNow(1000, offset);
+  const now = useServerNow(1000);
   const timers = useMemo(() => viewTimers({ ops, server }), [ops, server]);
   const [editing, setEditing] = useState<CareTimer | "new" | null>(null);
   const sessionActive = server?.session?.status === "active";
-  const alarmTimerId = timers.find((timer) => firing[timer.id])?.id ?? null;
+  /** Pausing a timer silences it at once, before the server has heard of it. */
+  const nudgeOf = (timer: CareTimer) => (timer.enabled ? firing[timer.id] : undefined);
+  const alarmTimerId = timers.find(nudgeOf)?.id ?? null;
   useAlarm(alarmTimerId !== null);
 
   return (
@@ -40,7 +40,7 @@ export function TimersPanel() {
             alarm={timer.id === alarmTimerId}
             key={timer.id}
             now={now}
-            nudge={firing[timer.id]}
+            nudge={nudgeOf(timer)}
             onDelete={() => void actions.deleteTimer(timer.id)}
             onDone={() => actions.dismissNudge(timer.id)}
             onEdit={() => setEditing(timer)}

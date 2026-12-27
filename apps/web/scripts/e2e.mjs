@@ -135,6 +135,77 @@ try {
     await page.unroute("**/api/tasks");
   });
 
+  await step("what could not be saved is not lost", async () => {
+    const errors = consoleErrors.length;
+    await page.route("**/api/tasks", async (route) => {
+      await sleep(300);
+      await route.abort();
+    });
+    const input = page.getByRole("textbox", { name: "Add task" });
+    for (const title of ["Lost one", "Lost two"]) {
+      await input.fill(title);
+      await input.press("Enter");
+    }
+    await input.fill("Still typing");
+    const retry = page.getByRole("button", { name: /^Try again to add/ });
+    await retry.nth(1).waitFor({ timeout: 5_000 });
+    await page.unroute("**/api/tasks");
+    consoleErrors.length = errors; // the browser reports the requests that were cut off
+    for (const title of ["Lost one", "Lost two"]) {
+      await page.getByRole("button", { name: `Try again to add ${title}` }).click();
+      const saved = page.getByRole("button", { name: `Delete ${title}` });
+      await saved.click({ timeout: 5_000 });
+      await saved.waitFor({ state: "detached" });
+    }
+    if ((await input.inputValue()) !== "Still typing") throw new Error("the draft is gone");
+    await input.fill("");
+  });
+
+  await step("editing a timer keeps what changed elsewhere, and the focus", async () => {
+    const edit = page.getByRole("button", { name: "Edit Hydration" });
+    const dialog = page.getByRole("dialog", { name: "Edit Timer" });
+    const editFocused = () =>
+      page.waitForFunction(
+        () => document.activeElement?.getAttribute("aria-label") === "Edit Hydration",
+        null,
+        { timeout: 3_000 },
+      );
+    const save = async (change) => {
+      const response = await page.request.patch(`${base}/api/timers/timer_hydration`, {
+        data: change,
+        headers: { Origin: base },
+      });
+      if (!response.ok()) throw new Error(await response.text());
+    };
+    await edit.click();
+    const purpose = dialog.getByRole("textbox", { name: /What it's for/ });
+    await save({ intervalSeconds: 3000 });
+    await purpose.fill("A glass of water");
+    await sleep(300); // the entrance
+    await page.screenshot({ path: join(shots, "timer-dialog.png") });
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await editFocused();
+    const { timers } = await (await page.request.get(`${base}/api/snapshot`)).json();
+    const timer = timers.find((one) => one.id === "timer_hydration");
+    if (timer.intervalSeconds !== 3000 || timer.purpose !== "A glass of water")
+      throw new Error(`the server has ${JSON.stringify(timer)}`);
+    await save({ intervalSeconds: 3600, purpose: "Drink some water" });
+
+    await edit.press("Enter");
+    await dialog.waitFor();
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press("Tab");
+      const outside = await page.evaluate(
+        () => document.activeElement !== document.body && !document.activeElement.closest("dialog"),
+      );
+      if (outside) throw new Error("the focus left the dialog");
+    }
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await editFocused();
+  });
+
   await step("desktop dark screenshot", async () => {
     await page.screenshot({ path: join(shots, "desktop-dark.png"), fullPage: true });
   });
@@ -174,8 +245,41 @@ try {
     // Not `innerWidth`: a phone zooms out until everything fits, which makes that grow along.
     const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - 390);
     await mobile.screenshot({ path: join(shots, "phone.png"), fullPage: true });
+    // The header is at its widest without a connection.
+    await mobile.routeWebSocket("**/api/ws*", (socket) => socket.close());
+    await mobile.goto(`${base}/dashboard`);
+    await mobile.getByRole("button", { name: "Retry now" }).waitFor({ timeout: 15_000 });
+    const cutOff = await mobile.evaluate(() => document.documentElement.scrollWidth - 390);
     await phone.close();
-    if (overflow > 0) throw new Error(`horizontal overflow of ${overflow}px at phone width`);
+    if (overflow > 0 || cutOff > 0)
+      throw new Error(`horizontal overflow of ${overflow} or ${cutOff}px at phone width`);
+  });
+
+  await step("a task finished right before the wrap-up is in the debrief", async () => {
+    await page.getByRole("button", { name: "Mark Prepare the demo complete" }).click();
+    await page.getByRole("button", { name: /Wrap up session/ }).click();
+    const dialog = page.getByRole("dialog", { name: /Session Debrief/ });
+    await dialog.getByText(/^1 tasks? done$/).waitFor({ timeout: 5_000 });
+    await page.getByRole("button", { name: "last debrief", includeHidden: true }).waitFor({
+      state: "attached",
+      timeout: 40_000,
+    });
+    const { tasks, session } = await (await page.request.get(`${base}/api/snapshot`)).json();
+    const task = tasks.find((one) => one.title === "Prepare the demo");
+    if (!(task.completedAt <= session.endedAt)) throw new Error("the task was finished too late");
+
+    // Selecting text can end outside the window; only a click there closes it.
+    await sleep(400); // the slide-in
+    await page.screenshot({ path: join(shots, "debrief.png") });
+    const box = await dialog.boundingBox();
+    await page.mouse.move(box.x + 60, box.y + 90);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, box.y - 60, { steps: 5 });
+    await page.mouse.up();
+    await sleep(200);
+    if (!(await dialog.isVisible())) throw new Error("selecting text closed the debrief");
+    await page.mouse.click(box.x + 60, box.y - 60);
+    await dialog.waitFor({ state: "detached" });
   });
 
   // Accounts: a fresh browser with a virtual passkey authenticator (Chrome DevTools Protocol, WebAuthn domain).
@@ -329,6 +433,15 @@ try {
     const drawer = authPage.getByRole("dialog", { name: "Your agents" });
     await drawer.getByText("Added timer: Stretch").waitFor();
     await drawer.getByText(`${base}/mcp`).waitFor();
+    // Several fields at once: the line names what the action does not say.
+    const [task] = JSON.parse(
+      (await agent.client.callTool({ name: "get_workspace" })).content[0].text,
+    ).tasks;
+    await agent.client.callTool({
+      name: "update_task",
+      arguments: { id: task.id, status: "done", estimateMinutes: 15 },
+    });
+    await drawer.getByText(`Finished task: ${kept} (estimate)`).waitFor();
     const disconnect = drawer.getByRole("button", { name: "Disconnect Claude" });
     await disconnect.waitFor();
     await sleep(400); // the slide-in

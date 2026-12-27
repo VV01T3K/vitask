@@ -7,8 +7,9 @@ import { change, nudge, session, snapshot, task, timer, turn } from "./fixtures.
 
 const run = (state: State, ...actions: Action[]) => actions.reduce(reduce, state);
 const hello = (snap = snapshot()): Action => ({
-  type: "message",
-  message: { type: "hello", protocol: 3, snapshot: snap },
+  type: "snapshot",
+  snapshot: snap,
+  receivedAt: 1_000,
 });
 const event = (message: Extract<Action, { type: "message" }>["message"]): Action => ({
   type: "message",
@@ -22,14 +23,23 @@ describe("snapshot", () => {
     expect(state.server?.tasks).toEqual([]);
   });
 
-  it("HTTP snapshot sets the clock offset", () => {
-    const state = reduce(initialState, {
-      type: "snapshot",
-      snapshot: snapshot(),
-      clockOffsetMs: 5_000,
-    });
-    expect(state.clockOffsetMs).toBe(5_000);
-    expect(state.server).not.toBeNull();
+  it("tells how far off the local clock is", () => {
+    const received = { type: "snapshot", snapshot: snapshot({ now: 9_000 }) } as const;
+    expect(reduce(initialState, { ...received, receivedAt: 4_000 }).clockOffsetMs).toBe(5_000);
+    expect(reduce(initialState, { ...received, receivedAt: 9_100 }).clockOffsetMs).toBe(-100);
+  });
+
+  it("keeps a nudge waiting only while its timer runs in the same session", () => {
+    const active = snapshot({ session: session() });
+    const ringing = run(ready(active), event({ type: "nudge", nudge: nudge() }));
+    expect(run(ringing, hello(active)).firing.w1).toBeDefined();
+    for (const gone of [
+      snapshot({ session: session({ id: "s2" }) }),
+      snapshot({ session: session({ status: "ended" }) }),
+      snapshot({ session: session(), timers: [] }),
+      snapshot({ session: session(), timers: [timer({ enabled: false })] }),
+    ])
+      expect(run(ringing, hello(gone)).firing).toEqual({});
   });
 
   it("events before the first snapshot are ignored (the hello covers them)", () => {
@@ -98,6 +108,28 @@ describe("events", () => {
     expect(state.server?.nudges).toEqual([]);
   });
 
+  it("session.updated ignores a copy that is older than what is known", () => {
+    const ended = session({ id: "s2", startedAt: 5_000, status: "ended", debrief: "Nice." });
+    const state = ready(snapshot({ session: ended }));
+    for (const late of [
+      session({ id: "s2", startedAt: 5_000, status: "wrapping_up" }),
+      session({ id: "s2", startedAt: 5_000 }),
+      session({ status: "ended" }),
+    ])
+      expect(run(state, event({ type: "session.updated", session: late })).server?.session).toEqual(
+        ended,
+      );
+  });
+
+  it("pausing a timer, here or elsewhere, stops its nudge", () => {
+    const state = run(
+      ready(snapshot({ session: session() })),
+      event({ type: "nudge", nudge: nudge() }),
+      event({ type: "timer.upserted", timer: timer({ enabled: false, updatedAt: 2_000 }) }),
+    );
+    expect(state.firing).toEqual({});
+  });
+
   it("nudge is recorded and waits on its timer until dismissed; ending the session clears it", () => {
     let state = run(
       ready(snapshot({ session: session() })),
@@ -110,7 +142,7 @@ describe("events", () => {
     expect(state.firing).toEqual({});
   });
 
-  it("hype replaces the earlier hype of the same task, newest first", () => {
+  it("hype replaces the earlier hype of the same task, newest last, and the oldest go", () => {
     const pending = {
       taskId: "t1",
       taskTitle: "Write report",
@@ -126,8 +158,14 @@ describe("events", () => {
       event({ type: "hype", hype: { ...pending, message: "Nice!", source: "ai" } }),
     );
     expect(state.server?.hypes.map((h) => [h.taskId, h.message])).toEqual([
-      ["t1", "Nice!"],
       ["t2", null],
+      ["t1", "Nice!"],
+    ]);
+    const hypes = Array.from({ length: 20 }, (_, i) => ({ ...pending, taskId: `h${i}` }));
+    const full = run(ready(snapshot({ hypes })), event({ type: "hype", hype: pending }));
+    expect(full.server?.hypes.map((h) => h.taskId)).toEqual([
+      ...hypes.slice(1).map((h) => h.taskId),
+      "t1",
     ]);
   });
 
@@ -160,6 +198,9 @@ describe("events", () => {
     const after = run(state, event({ type: "agent.change", change: undone }));
     expect(after.changes).toHaveLength(3);
     expect(after.changes).toContainEqual(undone);
+    // A list that was requested before the undo.
+    const late = run(after, { type: "changes.loaded", changes: [change({ id: "c2" })] });
+    expect(late.changes).toContainEqual(undone);
   });
 });
 
@@ -208,6 +249,19 @@ describe("optimistic ops", () => {
       hello(),
     );
     expect(viewTasks(state)).toEqual([]);
+  });
+
+  it("does not bring back what was deleted while the answer was on its way", () => {
+    const state = run(
+      ready(),
+      { type: "op.begin", op: { id: "o", kind: "task.patch", taskId: "t1", patch: {} } },
+      { type: "op.begin", op: { id: "p", kind: "timer.patch", timerId: "w1", patch: {} } },
+      event({ type: "task.deleted", id: "t1" }),
+      event({ type: "timer.deleted", id: "w1" }),
+      { type: "op.commit", opId: "o", result: { task: task({ updatedAt: 9_000 }) } },
+      { type: "op.commit", opId: "p", result: { timer: timer({ updatedAt: 9_000 }) } },
+    );
+    expect(state.server).toMatchObject({ tasks: [], timers: [] });
   });
 
   it("commits deletes into the server state", () => {

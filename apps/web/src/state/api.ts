@@ -18,15 +18,13 @@ export function toUiError(error: unknown): UiError {
 
 const decodeApiError = Schema.decodeUnknownResult(ApiError);
 
-export type HttpResult<T> = { data: T; serverDate: number | null };
-
 /** JSON over HTTP to the Worker; answers are validated, errors become `RequestFailed` with a `UiError`. */
 export async function http<T>(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   schema: Schema.ConstraintDecoder<T>,
   body?: unknown,
-): Promise<HttpResult<T>> {
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -38,8 +36,6 @@ export async function http<T>(
   } catch {
     throw new RequestFailed({ code: "network", message: "Could not reach the server." });
   }
-  const dateHeader = response.headers.get("Date");
-  const serverDate = dateHeader ? Date.parse(dateHeader) : null;
   const text = await response.text();
   let json: unknown;
   try {
@@ -61,5 +57,5 @@ export async function http<T>(
       code: "invalid_response",
       message: "The server sent something this page does not understand. Reload to update.",
     });
-  return { data: answer.success, serverDate: Number.isNaN(serverDate) ? null : serverDate };
+  return answer.success;
 }
