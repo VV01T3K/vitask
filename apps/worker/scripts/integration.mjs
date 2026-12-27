@@ -14,9 +14,14 @@ const groq = await standInForGroq({
 // The container reaches only public addresses, so there the real Groq refuses this key and the coach's own texts are
 // used instead.
 const host = await createHost(hostName, {
-  GROQ_API_KEY: "not-a-key",
   MIN_TIMER_INTERVAL_SECONDS: "2",
-  ...(hostName === "alchemy" ? { GROQ_BASE_URL: groq.url } : {}),
+  ...(hostName === "alchemy"
+    ? {
+        AI_PROVIDERS: JSON.stringify([
+          { name: "stand-in", url: groq.url, key: "not-a-key", model: "any" },
+        ]),
+      }
+    : { GROQ_API_KEY: "not-a-key" }),
 });
 const source = hostName === "alchemy" ? "ai" : "fallback";
 const { base } = host;

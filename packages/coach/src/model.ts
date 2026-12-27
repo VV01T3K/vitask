@@ -1,5 +1,5 @@
 import { chat } from "@tanstack/ai";
-import { createGroqText } from "@tanstack/ai-groq";
+import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -23,15 +23,17 @@ export type Answer = {
 
 export class ModelError extends Data.TaggedError("ModelError")<{ readonly message: string }> {}
 
-/** The language model that writes the coach's texts. */
-export class Model extends Context.Service<
-  Model,
-  {
-    readonly provider: string;
-    readonly name: string;
-    readonly ask: (question: Question) => Effect.Effect<Answer, ModelError>;
-  }
->()("@vitask/coach/Model") {}
+/** A language model at one provider. */
+export type LanguageModel = {
+  readonly provider: string;
+  readonly name: string;
+  readonly ask: (question: Question) => Effect.Effect<Answer, ModelError>;
+};
+
+/** The models that write the coach's texts: the first is asked, and the next one only when that gives nothing. */
+export class Models extends Context.Service<Models, readonly LanguageModel[]>()(
+  "@vitask/coach/Models",
+) {}
 
 /** Groq names the deployer's account (`org_...`) in its error bodies. */
 const ACCOUNT_ID = /\borg_[A-Za-z0-9]+/g;
@@ -41,38 +43,34 @@ export function redactAccount(text: string): string {
   return text.replace(ACCOUNT_ID, "org_[redacted]");
 }
 
-/**
- * Groq's models this app uses, with their prices in USD per million tokens (console.groq.com/docs/models, 2026-12-25).
- * Groq reports no cost per request. Cached input is counted at the full price, so the logged cost is an upper bound.
- */
-const GROQ_PRICES = {
-  "openai/gpt-oss-120b": { input: 0.33, output: 0.71 },
-  "openai/gpt-oss-20b": { input: 0.17, output: 0.36 },
-  "qwen/qwen3.8-27b": { input: 0.8, output: 4 },
-} as const;
+/** In USD per million tokens. */
+type Price = { readonly input: number; readonly output: number };
 
-export type GroqModel = keyof typeof GROQ_PRICES;
-export const GROQ_MODELS = Object.keys(GROQ_PRICES) as readonly GroqModel[];
+/** A model at any provider that speaks OpenAI's chat completions API, which nearly all of them do. */
+export type Provider = {
+  /** Shown with the model in the activity log. */
+  readonly name: string;
+  /** The API's address, up to and without `/chat/completions`. */
+  readonly url: string;
+  readonly key: string;
+  readonly model: string;
+  /** More fields for the request, such as `reasoning_effort`: which ones a model takes differs. */
+  readonly options?: Readonly<Record<string, unknown>> | undefined;
+  /** Without it the log shows no cost. Cached input is counted at the full price, so a cost is an upper bound. */
+  readonly price?: Price | undefined;
+};
 
-export function isGroqModel(name: string): name is GroqModel {
-  return Object.hasOwn(GROQ_PRICES, name);
-}
-
-export const groq = (options: {
-  readonly model: GroqModel;
-  readonly apiKey: string;
-  /** Another address for the API, such as a stand-in server in tests. */
-  readonly baseUrl?: string | undefined;
-}): Model["Service"] => {
-  const price = GROQ_PRICES[options.model];
-  const adapter = createGroqText(
-    options.model,
-    options.apiKey,
-    options.baseUrl ? { baseURL: options.baseUrl } : {},
-  );
+export const compatible = (provider: Provider): LanguageModel => {
+  const { price } = provider;
+  const adapter = openaiCompatibleText(provider.model, {
+    name: provider.name,
+    baseURL: provider.url,
+    apiKey: provider.key,
+    defaultModelOptions: { ...provider.options },
+  });
   return {
-    provider: "groq",
-    name: options.model,
+    provider: provider.name,
+    name: provider.model,
     ask: Effect.fn("Model.ask")(function* (question) {
       let finish: Finish | undefined;
       const { text } = yield* Effect.tryPromise({
@@ -85,12 +83,7 @@ export const groq = (options: {
             messages: [{ role: "user", content: question.prompt }],
             // Only names the run in TanStack's events; nothing is kept between questions.
             threadId: crypto.randomUUID(),
-            modelOptions: {
-              max_completion_tokens: question.maxTokens,
-              // Qwen writes its reasoning into the answer unless told not to; the gpt-oss models refuse this option.
-              ...(options.model.startsWith("qwen/") ? { reasoning_format: "hidden" } : {}),
-            },
-            reasoning: "low",
+            modelOptions: { max_tokens: question.maxTokens },
             stream: false,
             abortController,
             middleware: [{ name: "usage", onFinish: (_, info) => void (finish = info) }],
@@ -101,16 +94,50 @@ export const groq = (options: {
             message: redactAccount(error instanceof Error ? error.message : String(error)),
           }),
       });
-      const usage = tokens(finish);
+      const usage = tokens(finish, question, text);
       return {
         text,
         cutOff: finish?.finishReason === "length",
         ...usage,
-        costUsd: (usage.inputTokens * price.input + usage.outputTokens * price.output) / 1_000_000,
+        costUsd: price
+          ? (usage.inputTokens * price.input + usage.outputTokens * price.output) / 1_000_000
+          : null,
       };
     }),
   };
 };
+
+/** Groq's prices for the models the evals compare (console.groq.com/docs/models, 2026-12-25). */
+const GROQ_PRICES: Readonly<Record<string, Price>> = {
+  "openai/gpt-oss-120b": { input: 0.33, output: 0.71 },
+  "openai/gpt-oss-20b": { input: 0.17, output: 0.36 },
+  "qwen/qwen3.8-27b": { input: 0.8, output: 4 },
+};
+export const GROQ_MODELS = Object.keys(GROQ_PRICES);
+export const DEFAULT_MODEL = "openai/gpt-oss-120b";
+
+/** Qwen writes its reasoning into the answer unless told not to, with an option that the other models refuse. */
+const groqOptions = (model: string) =>
+  model.startsWith("qwen/")
+    ? { reasoning_format: "hidden" }
+    : model.startsWith("openai/")
+      ? { reasoning_effort: "low" }
+      : {};
+
+export const groq = (options: {
+  readonly model: string;
+  readonly key: string;
+  /** Another address for the API, such as a stand-in server in tests. */
+  readonly url?: string | undefined;
+}): LanguageModel =>
+  compatible({
+    name: "groq",
+    url: options.url || "https://api.groq.com/openai/v1",
+    key: options.key,
+    model: options.model,
+    options: groqOptions(options.model),
+    price: GROQ_PRICES[options.model],
+  });
 
 type Finish = {
   readonly finishReason: string | null;
@@ -123,9 +150,13 @@ type Finish = {
     | undefined;
 };
 
-const tokens = (finish: Finish | undefined) => ({
-  inputTokens: finish?.usage?.promptTokens ?? 0,
-  outputTokens: finish?.usage?.completionTokens ?? 0,
+/** About four characters make a token. */
+const estimate = (...texts: readonly string[]) => Math.ceil(texts.join("").length / 4);
+
+/** What the provider says it used; one that does not say still has to count against the budget. */
+const tokens = (finish: Finish | undefined, question: Question, answer: string) => ({
+  inputTokens: finish?.usage?.promptTokens ?? estimate(question.system, question.prompt),
+  outputTokens: finish?.usage?.completionTokens ?? estimate(answer),
   cacheReadTokens: finish?.usage?.promptTokensDetails?.cachedTokens ?? 0,
 });
 
@@ -133,7 +164,7 @@ const tokens = (finish: Finish | undefined) => ({
 export const scripted = (
   answer: (question: Question) => string | ModelError,
   name = "scripted",
-): Model["Service"] => ({
+): LanguageModel => ({
   provider: "faux",
   name,
   ask: (question) => {
@@ -142,13 +173,12 @@ export const scripted = (
     return Effect.succeed({
       text,
       cutOff: false,
-      // About four characters per token, enough for budgets and reports.
-      inputTokens: Math.ceil((question.system.length + question.prompt.length) / 4),
-      outputTokens: Math.ceil(text.length / 4),
+      inputTokens: estimate(question.system, question.prompt),
+      outputTokens: estimate(text),
       cacheReadTokens: 0,
       costUsd: 0,
     });
   },
 });
 
-export const layerModel = (model: Model["Service"]) => Layer.succeed(Model, model);
+export const layerModel = (...models: readonly LanguageModel[]) => Layer.succeed(Models, models);

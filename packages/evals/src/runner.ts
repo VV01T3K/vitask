@@ -1,4 +1,4 @@
-import { type Model, redactAccount } from "@vitask/coach";
+import { type LanguageModel, redactAccount } from "@vitask/coach";
 
 import { runCase } from "./harness.ts";
 import { judge } from "./judge.ts";
@@ -6,13 +6,13 @@ import type { CaseResult, EvalCase } from "./types.ts";
 
 export type Target = { readonly provider: string; readonly model: string };
 
-const targetOf = ({ provider, name }: Model["Service"]): Target => ({ provider, model: name });
+const targetOf = ({ provider, name }: LanguageModel): Target => ({ provider, model: name });
 
 export type SuiteOptions = {
   /** The model under test, for one case. */
-  readonly model: (testCase: EvalCase) => Model["Service"];
+  readonly model: (testCase: EvalCase) => LanguageModel;
   /** The judge for cases with a rubric; null skips judging (those cases then rely on their checks only). */
-  readonly judge: Model["Service"] | null;
+  readonly judge: LanguageModel | null;
   readonly concurrency: number;
   /** Stop starting cases once the suite has spent this much. */
   readonly budgetUsd: number;

@@ -3,9 +3,9 @@ import {
   Coach,
   DEFAULT_SETTINGS,
   Events,
+  type LanguageModel,
   layerInProcess,
   layerModel,
-  type Model,
   Settings,
   Store,
 } from "@vitask/coach";
@@ -18,7 +18,7 @@ import * as Layer from "effect/Layer";
 import type { CaseRun, Drive, EvalCase } from "./types.ts";
 
 export type RunOptions = {
-  readonly model: Model["Service"];
+  readonly model: LanguageModel;
   /** Overall limit for one case, rate-limit waits included. */
   readonly timeoutMs?: number | undefined;
 };
@@ -32,7 +32,7 @@ export type CaseOutcome = {
 
 class CaseError extends Data.TaggedError("CaseError")<{ readonly message: string }> {}
 
-const layerCoach = (model: Model["Service"]) =>
+const layerCoach = (model: LanguageModel) =>
   layerInProcess(Coach.layer).pipe(
     Layer.provide([
       SqliteClient.layer({ filename: ":memory:" }),

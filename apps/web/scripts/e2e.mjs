@@ -113,7 +113,7 @@ try {
     await note.blur();
     const { turns } = await (await page.request.get(`${base}/api/turns`)).json();
     const hype = turns.find((turn) => turn.trigger === "hype");
-    if (hype?.outcome !== "ok")
+    if (hype?.outcome !== "ok" || !(hype.inputTokens > 0 && hype.outputTokens > 0))
       throw new Error(`no answer from the model: ${JSON.stringify(hype)}`);
     return text;
   });

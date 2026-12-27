@@ -11,8 +11,9 @@ import {
   type CoachSettings,
   DEFAULT_SETTINGS,
   Events,
+  type LanguageModel,
   layerInProcess,
-  Model,
+  layerModel,
   type ModelError,
   type Question,
   scripted,
@@ -48,6 +49,8 @@ export const START = Date.UTC(2026, 0, 5, 9);
 type Options = {
   readonly settings?: Partial<CoachSettings>;
   readonly shared?: typeof SharedBudget.Service;
+  /** Models to ask when the first one gives nothing. */
+  readonly next?: readonly LanguageModel[];
   /** Seconds the model takes to answer. */
   readonly modelSeconds?: number;
   /** A database file, to open the same workspace again. */
@@ -63,11 +66,14 @@ export function layerTest(probe: Probe, options: Options = {}) {
   return Coach.layer.pipe(
     Layer.provideMerge(SqliteClient.layer({ filename: options.filename ?? ":memory:" })),
     Layer.provide(
-      Layer.succeed(Model, {
-        ...model,
-        ask: (question) =>
-          Effect.delay(model.ask(question), `${options.modelSeconds ?? 0} seconds`),
-      }),
+      layerModel(
+        {
+          ...model,
+          ask: (question) =>
+            Effect.delay(model.ask(question), `${options.modelSeconds ?? 0} seconds`),
+        },
+        ...(options.next ?? []),
+      ),
     ),
     Layer.provide(
       Layer.succeed(Events, {
