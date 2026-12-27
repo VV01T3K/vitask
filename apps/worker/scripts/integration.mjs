@@ -1,7 +1,7 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // End-to-end check of the Worker over real HTTP and WebSockets, on `alchemy dev` or in the self-hosting container:
-//   vpr --filter @vitask/worker test:integration            (after `vpr build`; needs no key)
-//   vpr --filter @vitask/worker test:integration:container  (needs Docker)
+//   bun run test:integration            (after `bun run build`; needs no key)
+//   bun run test:integration:container  (needs Docker)
 // The server is killed in the middle, and the coach has to finish its work after the restart from its alarms alone.
 import { createHost, sleep, standInForGroq } from "./hosts.mjs";
 
@@ -112,7 +112,7 @@ try {
       const html = await response.text();
       assert(
         response.status === 200 && html.includes('id="root"'),
-        `${path}: ${response.status} ${html.slice(0, 200)} (run \`vpr build\` first)`,
+        `${path}: ${response.status} ${html.slice(0, 200)} (run \`bun run build\` first)`,
       );
       const script = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
       const asset = await fetch(base + script);
@@ -173,9 +173,13 @@ try {
       code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
       code_challenge_method: "S256",
     }).toString();
-    // To a script it says where to go; a browser it sends there.
-    const { url } = await (await fetch(authorize)).json();
-    assert(new URL(url, base).pathname === "/connect/sign-in", `sent to ${url}`);
+    // As a browser opens it.
+    const opened = await fetch(authorize, {
+      headers: { "Sec-Fetch-Mode": "navigate" },
+      redirect: "manual",
+    });
+    const page = opened.headers.get("Location");
+    assert(new URL(page, base).pathname === "/connect/sign-in", `sent to ${page}`);
   });
 
   await check("the files for agents name this server", async () => {

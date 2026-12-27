@@ -4,9 +4,9 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   run: {
     tasks: {
-      eval: { command: "node src/cli.ts", cache: false },
-      "eval:faux": { command: "node src/cli.ts --faux", cache: false },
-      "eval:matrix": { command: "node src/cli.ts --matrix", cache: false },
+      eval: { command: "bun src/cli.ts", cache: false },
+      "eval:faux": { command: "bun src/cli.ts --faux", cache: false },
+      "eval:matrix": { command: "bun src/cli.ts --matrix", cache: false },
     },
   },
   test: { include: ["test/**/*.test.ts"], testTimeout: 60_000 },

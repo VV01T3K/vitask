@@ -1,6 +1,6 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // End-to-end run of the built web app against the real Worker on `alchemy dev`, in headless Chromium.
-// Usage: vpr --filter @vitask/web test:e2e
+// Usage: bun run test:e2e
 // With GROQ_API_KEY in the environment the coach asks the real model, otherwise a stand-in answers.
 // Screenshots go to E2E_SCREENSHOTS (default apps/web/test-results/).
 // E2E_BASE_URL=https://localhost:8443 runs the same steps against a running deployment (such as the compose stack)

@@ -17,9 +17,9 @@ The optional settings (model, budgets, limits) are listed in [architecture.md](a
 the Durable Object namespace, the D1 database with its migrations, and the two signing secrets.
 
 ```bash
-vp install
-cp apps/worker/.env.example apps/worker/.env.production    # set GROQ_API_KEY and BETTER_AUTH_URL
-vpr --filter @vitask/worker deploy
+bun install
+cp apps/worker/.env.example apps/worker/.env.production  # set GROQ_API_KEY and BETTER_AUTH_URL
+bun run deploy
 ```
 
 `BETTER_AUTH_URL` is the public https address. Its hostname becomes the Worker's custom domain, so its zone has to be in
@@ -60,7 +60,7 @@ What to know:
 To check a running stack:
 
 ```bash
-curl https://vitask.example.com/api/health          # {"ok":true,"protocol":3}
-vpr --filter @vitask/worker test:integration:container                             # builds the image, runs it on its own volume
-E2E_BASE_URL=https://localhost:8443 vpr --filter @vitask/web test:e2e              # the browser test against a stack
+curl https://vitask.example.com/api/health            # {"ok":true,"protocol":3}
+bun run test:integration:container                    # builds the image, runs it on its own volume
+E2E_BASE_URL=https://localhost:8443 bun run test:e2e  # the browser test against a stack
 ```

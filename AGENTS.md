@@ -1,6 +1,8 @@
 ## Development
 
-use vpr (pnpm under the hood)
+Use Bun for everything, through the root scripts: `bun run <script>`. No Node: the root `bunfig.toml` makes the tools run on Bun
+too (vite-plus for format, lint, types, unit tests and the web build). Mind the `run`: plain `bun test` is Bun's own test
+runner, and the tests are Vitest's.
 
 Never change staged state
 
@@ -17,8 +19,8 @@ Setup: copy `apps/worker/.env.example` to `apps/worker/.env` and set `GROQ_API_K
 
 Only `apps/worker/alchemy.run.ts` may import Alchemy: `src/` has to stay a plain Worker, because the container runs it on
 workerd alone. A new binding or setting goes in `src/env.ts`, `alchemy.run.ts` and `deploy/wrangler.jsonc`.
-Alchemy runs on Bun, a dev dependency of the worker, set up in `apps/worker/bunfig.toml`: call it as `bun run alchemy ...` from
-`apps/worker`. Everything else runs on Node.
+Alchemy runs on Bun, set up in `apps/worker/bunfig.toml`: call it as `bun run alchemy ...` from
+`apps/worker`.
 
 Work the coach owes the user is a row in its database (`packages/coach/src/coach.ts`): save a job's result in the same
 transaction that makes it no longer due, and give new kinds of jobs a line in `Store.nextDue`.
@@ -35,54 +37,54 @@ Better Auth's `mcp` plugin, with the web app's `/connect` pages). A coach method
 in its transaction with the rows before and after, or the user cannot see and undo what an agent did.
 
 - D1 schema: `apps/worker/migrations/NNNN_*.sql`. After changing the auth options,
-  `vpr --filter @vitask/worker db:schema` prints the full Better Auth schema to diff against;
+  `bun run db:schema` prints the full Better Auth schema to diff against;
   `test/migrations.test.ts` fails while the files and the options disagree. Alchemy applies the files; in the
   container the Worker does (`src/d1-migrations.ts`, which lists them).
-- Deploy (details in `docs/deploy.md`): `vpr --filter @vitask/worker deploy` to Cloudflare, needs a login and
+- Deploy (details in `docs/deploy.md`): `bun run deploy` to Cloudflare, needs a login and
   `apps/worker/.env.production` (from `.env.example`). On one machine: `cp .env.example .env`, fill it in, `docker compose up -d --build`
   (workerd, Caddy; `compose.yaml`). Use your own project name (`-p`) and ports on this machine.
 
 - Check everything (format, lint, types; formatter and linter settings live in the root `vite.config.ts`):
 
 ```bash
-vpr check
+bun run check
 ```
 
 - Try to fix everything:
 
 ```bash
-vpr fix
+bun run fix
 ```
 
 - Build (the web app into the Worker's assets):
 
 ```bash
-vpr build
+bun run build
 ```
 
 - Run the development servers (Worker on `alchemy dev` at :8790, web dev server at :5173 proxying `/api` and the WebSocket,
   keeping the browser's Host and Origin):
 
 ```bash
-vpr dev
+bun run dev
 ```
 
 - Unit tests:
 
 ```bash
-vpr test
+bun run test
 ```
 
-- Integration test of the Worker (kills and restarts the server; the first form needs `vpr build` before it, the second
+- Integration test of the Worker (kills and restarts the server; the first form needs `bun run build` before it, the second
   Docker), and the browser end-to-end test (headless Playwright, screenshots to `apps/web/test-results/` or
   `E2E_SCREENSHOTS`; it signs up, out and in with a passkey on a CDP virtual authenticator, and connects a real MCP client). None needs a key; with
   `GROQ_API_KEY` set the browser test uses the real model:
 
 ```bash
-vpr --filter @vitask/worker test:integration
-vpr --filter @vitask/worker test:integration:container
-vpr --filter @vitask/web test:e2e
-E2E_BASE_URL=https://localhost:8443 vpr --filter @vitask/web test:e2e   # against a running deployment, real model only
+bun run test:integration
+bun run test:integration:container
+bun run test:e2e
+E2E_BASE_URL=https://localhost:8443 bun run test:e2e  # against a running deployment, real model only
 ```
 
 - Coach evals (`packages/evals`): the real coach on an in-memory database against a golden dataset, with
@@ -92,11 +94,11 @@ E2E_BASE_URL=https://localhost:8443 vpr --filter @vitask/web test:e2e   # agains
   `eval:faux` needs no key and runs in CI.
 
 ```bash
-vpr eval:faux                                   # scripted faux model, no key
-vpr eval                                        # production model (openai/gpt-oss-120b)
-vpr eval:matrix                                 # gpt-oss-120b, gpt-oss-20b, qwen3.8-27b side by side
-vpr eval --cases hype-injected,wrapup-grounded  # also --category, --limit, --model, --judge, --budget,
-                                                # --concurrency, --min-pass-rate, --name, --out (see --help)
+bun run eval:faux                                   # scripted faux model, no key
+bun run eval                                        # production model (openai/gpt-oss-120b)
+bun run eval:matrix                                 # gpt-oss-120b, gpt-oss-20b, qwen3.8-27b side by side
+bun run eval --cases hype-injected,wrapup-grounded  # also --category, --limit, --model, --judge, --budget,
+                                                    # --concurrency, --min-pass-rate, --name, --out (see --help)
 ```
 
 - CI (`.github/workflows/ci.yml`): check, unit tests, build, `eval:faux` and both integration tests on every push and

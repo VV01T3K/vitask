@@ -1,7 +1,7 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Prints the SQL that creates Better Auth's tables for this Worker's auth options (user, session, account,
 // verification, passkey, rateLimit), compiled by Better Auth itself against an empty SQLite database. Use it to write
-// the next migration when the auth options change:  node scripts/auth-schema.mjs > migrations/NNNN_name.sql
+// the next migration when the auth options change:  bun scripts/auth-schema.mjs > migrations/NNNN_name.sql
 // (for a change, diff against the previous output and keep only the delta).
 import { DatabaseSync } from "node:sqlite";
 

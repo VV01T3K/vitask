@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
 
-/** The Worker the dev server proxies `/api`, the WebSocket and the agents' `/mcp` to (`vpr dev` starts it with Alchemy). */
+/** The Worker the dev server proxies `/api`, the WebSocket and the agents' `/mcp` to (`bun run dev` starts it with Alchemy). */
 const api = process.env.VITASK_API ?? "http://127.0.0.1:8790";
 
 export default defineConfig({
@@ -24,5 +24,5 @@ export default defineConfig({
   build: { outDir: "../worker/public", emptyOutDir: true },
   test: { include: ["test/**/*.test.ts"], environment: "node" },
   // Drives a real server, so it always runs.
-  run: { tasks: { "test:e2e": { command: "node scripts/e2e.mjs", cache: false } } },
+  run: { tasks: { "test:e2e": { command: "bun scripts/e2e.mjs", cache: false } } },
 });

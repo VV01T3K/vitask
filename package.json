@@ -2,22 +2,59 @@
   "name": "vitask",
   "version": "0.0.0",
   "private": true,
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "catalog": {
+      "@better-auth/cimd": "1.7.31",
+      "@better-auth/mcp": "1.7.31",
+      "@better-auth/oauth-provider": "1.7.31",
+      "@better-auth/passkey": "1.7.31",
+      "@effect/platform-bun": "4.2.1",
+      "@effect/platform-node": "4.2.1",
+      "@effect/sql-sqlite-do": "4.2.1",
+      "@effect/sql-sqlite-node": "4.2.1",
+      "@fontsource-variable/geist": "^5.2.8",
+      "@fontsource-variable/geist-mono": "^5.2.7",
+      "@modelcontextprotocol/client": "2.3.1",
+      "@modelcontextprotocol/server": "2.3.1",
+      "@tanstack/ai": "1.16.0",
+      "@types/node": "^24",
+      "better-auth": "1.7.31",
+      "effect": "4.2.1",
+      "typescript": "^6",
+      "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
+      "vite-plus": "1.11.1"
+    }
+  },
   "type": "module",
   "scripts": {
-    "dev": "pnpm --parallel --filter @vitask/worker --filter @vitask/web dev",
+    "dev": "vpr --parallel --filter @vitask/worker --filter @vitask/web dev",
     "build": "vpr -r build",
     "check": "vpr -r check",
     "fix": "vpr -r fix",
     "test": "vpr -r test",
+    "test:integration": "vpr --filter @vitask/worker test:integration",
+    "test:integration:container": "vpr --filter @vitask/worker test:integration:container",
+    "test:e2e": "vpr --filter @vitask/web test:e2e",
     "eval": "vpr --filter @vitask/evals eval",
     "eval:faux": "vpr --filter @vitask/evals eval:faux",
-    "eval:matrix": "vpr --filter @vitask/evals eval:matrix"
+    "eval:matrix": "vpr --filter @vitask/evals eval:matrix",
+    "db:schema": "vpr --filter @vitask/worker db:schema",
+    "deploy": "vpr --filter @vitask/worker deploy"
   },
   "devDependencies": {
     "vite-plus": "catalog:"
   },
-  "engines": {
-    "node": "^24.11.0 || >=26.0.0"
+  "overrides": {
+    "vite": "catalog:"
   },
-  "packageManager": "pnpm@10.34.10"
+  "trustedDependencies": [
+    "esbuild",
+    "lightningcss",
+    "workerd"
+  ],
+  "packageManager": "bun@1.5.0"
 }

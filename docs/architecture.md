@@ -11,7 +11,7 @@ model, the WebSocket protocol, identity, and the decisions behind them.
 | `packages/coach`    | `Coach`: one user's agent, as Effect services. Knows nothing of its host: it takes any SQLite `SqlClient`, a `Model`, an `Alarm` and an `Events` sink                  |
 | `apps/worker`       | The Worker (`src/index.ts`), `WorkspaceObject` (`src/workspace-object.ts`), the API over the coach (`src/api.ts`), accounts, and the infrastructure (`alchemy.run.ts`) |
 | `apps/web`          | React SPA. Builds into `apps/worker/public/`, which the runtime serves as static assets                                                                                |
-| `packages/evals`    | The eval harness; runs the same `Coach` on in-memory SQLite in Node                                                                                                    |
+| `packages/evals`    | The eval harness; runs the same `Coach` on in-memory SQLite in Bun                                                                                                     |
 
 ## Request flow
 
@@ -197,8 +197,10 @@ Environment variables, read and checked in `apps/worker/src/env.ts`. An empty on
   each. Alchemy deploys and runs it locally, but only `alchemy.run.ts` knows about it: `src/` is a plain Worker, so
   the same bundle runs in Cloudflare's open-source `workerd` on any machine. This replaced celld, a third-party runtime
   that needed several workarounds.
-- **Alchemy on Bun, the rest on Node.** Alchemy supports both and starts about a third faster on Bun. The app runs on
-  workerd either way.
+- **Bun for the tooling, no Node.** It installs the packages, runs Alchemy (which starts about a third faster than on
+  Node), the scripts and vite-plus (format, lint, types, unit tests, web build), and bundles the Worker for the
+  container. The app itself runs on workerd, which takes JavaScript, so Bun's native compiler (`bun compile`) and
+  bytecode do not apply to it.
 - **One alarm instead of a job library.** pi-durable was chosen for the coach chat, whose long tool-using turns needed
   checkpoints. What is left is three kinds of one-step jobs, and those are simpler as rows and an alarm.
 - **Not Effect Cluster.** It solves the same problem (one addressable entity per user) but needs its own servers and a

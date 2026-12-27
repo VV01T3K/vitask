@@ -22,27 +22,24 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 26.15.1
-      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          version-file: package.json
-          node-manager: false
-          run-install: false
+          bun-version-file: package.json
       - name: Install
-        run: vp install --frozen-lockfile
+        run: bun install --frozen-lockfile
+      - name: Known vulnerabilities (high and critical)
+        run: bun audit --audit-level=high
       - name: Check (format, lint, types)
-        run: vpr check
+        run: bun run check
       - name: Unit tests
-        run: vpr test
+        run: bun run test
       - name: Build
-        run: vpr build
+        run: bun run build
       - name: Eval harness on the faux model
-        run: vpr eval:faux --name faux
+        run: bun run eval:faux --name faux
       # On `alchemy dev`, with a stand-in for Groq: no account and no key.
       - name: Worker integration test
-        run: vpr --filter @vitask/worker test:integration
+        run: bun run test:integration
 
   container:
     name: Self-hosting container
@@ -50,14 +47,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 26.15.1
+          bun-version-file: package.json
       # Needs no packages: it builds deploy/Dockerfile and talks to it over HTTP.
       - name: Integration test in the container
-        run: node apps/worker/scripts/integration.mjs container
+        run: bun apps/worker/scripts/integration.mjs container
 
-  # Real-model evals do not run in CI (they would use up Groq's free daily quota); run them locally with `vpr eval`.
+  # Real-model evals do not run in CI (they would use up Groq's free daily quota); run them locally with `bun run eval`.
   live:
     name: Web e2e with the real model (Groq)
     needs: check
@@ -83,26 +80,20 @@ jobs:
       - if: steps.key.outputs.available == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: steps.key.outputs.available == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 26.15.1
-      - if: steps.key.outputs.available == 'true'
-        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        with:
-          version-file: package.json
-          node-manager: false
-          run-install: false
+          bun-version-file: package.json
       - if: steps.key.outputs.available == 'true'
         name: Install
-        run: vp install --frozen-lockfile
+        run: bun install --frozen-lockfile
       - if: steps.key.outputs.available == 'true'
         name: Install headless Chromium
         working-directory: apps/web
-        run: node_modules/.bin/playwright install --with-deps chromium
+        run: bun --bun playwright install --with-deps chromium
       # Includes passkey sign-up and sign-in with a virtual authenticator.
       - if: steps.key.outputs.available == 'true'
         name: Web end-to-end test
-        run: vpr --filter @vitask/web test:e2e
+        run: bun run test:e2e
       # Also on success: the README's screenshots come from here, because they need a real model.
       - if: "!cancelled() && steps.key.outputs.available == 'true'"
         name: Upload the e2e screenshots

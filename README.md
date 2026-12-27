@@ -107,21 +107,21 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 | Agents   | MCP TypeScript SDK 2; Better Auth as the OAuth 2.1 provider                   |
 | Contract | `packages/protocol`: Effect Schema for the domain, HTTP API and WebSocket     |
 | Web      | React 19, Vite, Tailwind CSS 4, no router or data library (one reducer store) |
-| Tooling  | pnpm workspaces, vite-plus (`vp`, `vpr` = `vp run`) for format, lint, test    |
+| Tooling  | Bun, and on it vite-plus for format, lint, types, tests and the web build     |
 | Tests    | Vitest (via vite-plus), Playwright e2e with a virtual WebAuthn authenticator  |
 
 ## Run it locally
 
-Needs Node 24.11 or newer (24 or 26), the vite-plus CLI (`vp`) and a [Groq API key](https://console.groq.com/keys) (the free
-tier works). No Cloudflare account. Alchemy runs on Bun, which `vp install` brings along.
+Needs [Bun](https://bun.com) 1.5 and a [Groq API key](https://console.groq.com/keys) (the free tier works). No Node and no
+Cloudflare account.
 
 ```bash
-vp install
-cp apps/worker/.env.example apps/worker/.env    # then set GROQ_API_KEY in it
-vpr dev
+bun install
+cp apps/worker/.env.example apps/worker/.env  # then set GROQ_API_KEY in it
+bun run dev
 ```
 
-Open http://localhost:5173 (not 127.0.0.1: passkeys are bound to the `localhost` hostname). `vpr dev` starts the
+Open http://localhost:5173 (not 127.0.0.1: passkeys are bound to the `localhost` hostname). `bun run dev` starts the
 Worker with Alchemy at :8790 and the Vite dev server at :5173, which proxies `/api`, `/mcp` and the WebSocket.
 
 An agent on the same computer can connect to it too, for example Claude Code:
@@ -133,28 +133,28 @@ claude mcp add --transport http vitask http://localhost:5173/mcp    # then /mcp 
 ## Tests and CI
 
 ```bash
-vpr check                                   # format, lint, types
-vpr test                                    # unit tests in every package
-vpr build                                   # web app into the Worker's assets
-vpr eval:faux                               # eval harness on a scripted model, no key
-vpr --filter @vitask/worker test:integration            # the Worker on `alchemy dev`, killed and restarted
-vpr --filter @vitask/worker test:integration:container  # the same checks in the self-hosting container (Docker)
-vpr --filter @vitask/web test:e2e           # headless browser e2e, incl. passkeys and an agent
-vpr eval                                    # real eval suite, needs a Groq key
+bun run check                       # format, lint, types
+bun run test                        # unit tests in every package
+bun run build                       # web app into the Worker's assets
+bun run eval:faux                   # eval harness on a scripted model, no key
+bun run test:integration            # the Worker on `alchemy dev`, killed and restarted
+bun run test:integration:container  # the same checks in the self-hosting container (Docker)
+bun run test:e2e                    # headless browser e2e, incl. passkeys and an agent
+bun run eval                        # real eval suite, needs a Groq key
 ```
 
 None of the tests needs a key: a stand-in answers the coach. With `GROQ_API_KEY` set, the browser test asks the real
 model. CI
 (`.github/workflows/ci.yml`) runs check, unit tests, build, the faux eval and both integration tests on every push and
 PR, and with the `GROQ_API_KEY` secret also the browser test with the real model. Real-model evals do not run in CI, to
-save Groq's free daily quota: run them locally (`vpr eval`).
+save Groq's free daily quota: run them locally (`bun run eval`).
 
 ## Deploy
 
 To Cloudflare, with the public address and the Groq key in `apps/worker/.env.production`:
 
 ```bash
-vpr --filter @vitask/worker deploy
+bun run deploy
 ```
 
 On your own machine, with Caddy for TLS:
