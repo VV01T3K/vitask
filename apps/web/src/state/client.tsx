@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { describeError } from "../lib/errors.ts";
 import { type Actions, createActions } from "./actions.ts";
 import { http } from "./api.ts";
+import { onWorkspaceChange } from "./auth.ts";
 import { LiveSocket } from "./socket.ts";
 import { createStore, type Store } from "./store.ts";
 import type { State } from "./types.ts";
@@ -45,8 +46,10 @@ export function connect({ socket }: Client): () => void {
   };
   window.addEventListener("online", retry);
   document.addEventListener("visibilitychange", onVisible);
+  const stopListening = onWorkspaceChange(() => window.location.reload());
   socket.start();
   return () => {
+    stopListening();
     window.removeEventListener("online", retry);
     document.removeEventListener("visibilitychange", onVisible);
     socket.stop();

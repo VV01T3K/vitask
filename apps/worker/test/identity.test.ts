@@ -14,10 +14,11 @@ class FakeAccounts implements Accounts {
   readonly users = new Map<string, { workspaceId: string }>();
   readonly sessions = new Map<string, string>();
 
-  async sessionWorkspace(request: Request) {
+  async session(request: Request) {
     const token = /(?:^|; )session=([^;]+)/.exec(request.headers.get("Cookie") ?? "")?.[1];
     const userId = token ? this.sessions.get(token) : undefined;
-    return userId ? this.users.get(userId)?.workspaceId : undefined;
+    const user = userId ? this.users.get(userId) : undefined;
+    return token && user ? { id: token, expiresAt: 1, workspaceId: user.workspaceId } : undefined;
   }
   async owns(workspaceId: string) {
     return [...this.users.values()].some((user) => user.workspaceId === workspaceId);
@@ -59,15 +60,12 @@ describe("identity", () => {
     const accounts = new FakeAccounts();
     const browser = new Browser();
     const minted = await browser.visit(accounts);
-    expect(minted?.kind).toBe("anonymous");
+    expect(minted?.session).toBeUndefined();
     expect(minted?.setCookie).toMatch(
       /^vitask_ws=[0-9a-f]{32}\.[\w-]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/,
     );
     expect(await verifiedWorkspace(browser.anonymous, SECRET)).toBe(minted!.workspaceId);
-    expect(await browser.visit(accounts)).toEqual({
-      workspaceId: minted!.workspaceId,
-      kind: "anonymous",
-    });
+    expect(await browser.visit(accounts)).toEqual({ workspaceId: minted!.workspaceId });
   });
 
   it("rejects tampered or foreign cookies and refuses to mint for sockets", async () => {
@@ -89,11 +87,10 @@ describe("identity", () => {
     const browser = new Browser();
     await browser.visit(accounts);
     browser.session = accounts.signIn("u1");
-    expect(await browser.visit(accounts)).toEqual({
-      workspaceId: "a".repeat(32),
-      kind: "account",
-    });
-    expect(await browser.visit(accounts, { mint: false })).toMatchObject({ kind: "account" });
+    const workspaceId = "a".repeat(32);
+    const signedIn = { workspaceId, session: { id: "token-u1-0", expiresAt: 1, workspaceId } };
+    expect(await browser.visit(accounts)).toEqual(signedIn);
+    expect(await browser.visit(accounts, { mint: false })).toEqual(signedIn);
   });
 
   it("keeps the anonymous workspace as the account's at sign-up; signing out starts a fresh one", async () => {
@@ -103,12 +100,15 @@ describe("identity", () => {
 
     browser.session = await accounts.signUp(browser.cookies, "u1");
     expect(accounts.users.get("u1")).toEqual({ workspaceId: anonymous });
-    expect(await browser.visit(accounts)).toEqual({ workspaceId: anonymous, kind: "account" });
+    expect(await browser.visit(accounts)).toMatchObject({
+      workspaceId: anonymous,
+      session: { workspaceId: anonymous },
+    });
 
     // Signed out: the old anonymous cookie no longer reaches the account's workspace.
     browser.session = "";
     const fresh = await browser.visit(accounts);
-    expect(fresh?.kind).toBe("anonymous");
+    expect(fresh?.session).toBeUndefined();
     expect(fresh?.workspaceId).not.toBe(anonymous);
     expect(fresh?.setCookie).toBeDefined();
     // Even a copy of the old cookie is refused.
@@ -131,15 +131,12 @@ describe("identity", () => {
     const elsewhere = new Browser();
     const anonymous = (await elsewhere.visit(accounts))!.workspaceId;
     elsewhere.session = accounts.signIn("u1");
-    expect(await elsewhere.visit(accounts)).toEqual({
-      workspaceId: accountWorkspace,
-      kind: "account",
-    });
+    expect((await elsewhere.visit(accounts))?.workspaceId).toBe(accountWorkspace);
     expect(accounts.users.get("u1")).toEqual({ workspaceId: accountWorkspace });
 
     // No merge: after signing out, that browser is back in its own anonymous workspace.
     elsewhere.session = "";
-    expect(await elsewhere.visit(accounts)).toEqual({ workspaceId: anonymous, kind: "anonymous" });
+    expect(await elsewhere.visit(accounts)).toEqual({ workspaceId: anonymous });
   });
 
   it("gives a new account a fresh workspace when the visitor has none or it is already owned", async () => {

@@ -28,7 +28,9 @@ model, the WebSocket protocol, identity, and the decisions behind them.
    - resolves the workspace (`resolveIdentity` in `src/identity.ts`): the signed-in account's `workspaceId`, else the
      anonymous workspace named by the signed `vitask_ws` cookie, else a newly minted one with a `Set-Cookie`.
      WebSocket upgrades never mint: the client loads `/api/snapshot` first;
-   - forwards the request to the `WorkspaceObject` of that name.
+   - forwards the request to the `WorkspaceObject` of that name. A WebSocket upgrade also says what let it in (`admit` in
+     `src/sockets.ts`), and the object closes the connection when that ends: the session is signed out or expires, or an
+     account takes over an anonymous workspace.
 5. `WorkspaceObject.fetch` accepts the WebSocket, or serves the HTTP API: `WorkspaceApi` from the protocol package,
    with a handler per endpoint that calls the coach (`src/api.ts`). Requests are decoded with the contract's schemas,
    and every error has the contract's `ApiError` shape.

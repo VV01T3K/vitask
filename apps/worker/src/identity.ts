@@ -8,15 +8,23 @@ const ID_PATTERN = /^[0-9a-f]{32}$/;
  * session reaches it: the anonymous cookie that named it stops working.
  */
 export interface Accounts {
-  /** The workspace of the account signed in on this request, if any. */
-  sessionWorkspace(request: Request): Promise<string | undefined>;
+  /** The session of this request and the workspace its account owns, if anyone is signed in. */
+  session(request: Request): Promise<AccountSession | undefined>;
   /** Whether some account owns the workspace. */
   owns(workspaceId: string): Promise<boolean>;
 }
 
+export type AccountSession = {
+  readonly id: string;
+  /** Epoch milliseconds. */
+  readonly expiresAt: number;
+  readonly workspaceId: string;
+};
+
 export type Identity = {
   readonly workspaceId: string;
-  readonly kind: "account" | "anonymous";
+  /** What lets the request in; without a session it is the anonymous cookie. */
+  readonly session?: AccountSession;
   /** Set when the request had no usable anonymous cookie and a new anonymous workspace was minted. */
   readonly setCookie?: string;
 };
@@ -108,13 +116,13 @@ export async function resolveIdentity(
   accounts: Accounts,
   options: { mint: boolean; secure: boolean },
 ): Promise<Identity | undefined> {
-  const signedIn = await accounts.sessionWorkspace(request);
-  if (signedIn) return { workspaceId: signedIn, kind: "account" };
+  const session = await accounts.session(request);
+  if (session) return { workspaceId: session.workspaceId, session };
   const anonymous = await anonymousWorkspace(request.headers.get("Cookie"), secret, accounts);
-  if (anonymous) return { workspaceId: anonymous, kind: "anonymous" };
+  if (anonymous) return { workspaceId: anonymous };
   if (!options.mint) return undefined;
   const workspaceId = newWorkspaceId();
   const secure = options.secure ? "; Secure" : "";
   const cookie = `${COOKIE}=${workspaceId}.${await sign(secret, workspaceId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR_SECONDS}${secure}`;
-  return { workspaceId, kind: "anonymous", setCookie: cookie };
+  return { workspaceId, setCookie: cookie };
 }
