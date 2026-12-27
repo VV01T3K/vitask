@@ -142,6 +142,27 @@ try {
     assert(!(await has(bob)), "bob must not see alice's task");
   });
 
+  await check("one address cannot open workspaces without end", async () => {
+    const visit = () =>
+      fetch(`${base}/api/snapshot`, { headers: { "CF-Connecting-IP": "203.0.113.7" } });
+    const visits = await Promise.all(Array.from({ length: 21 }, visit));
+    const refused = visits.filter(({ status }) => status === 429);
+    assert(refused.length === 1, `${refused.length} of 21 refused`);
+    assert(!refused[0].headers.has("Set-Cookie"), "a refused visitor must not get a workspace");
+  });
+
+  await check("a workspace takes only so many requests a minute", async () => {
+    const flood = new Client();
+    await flood.snapshot();
+    // More than two minutes' worth, in case the minute changes on the way.
+    const answers = await Promise.all(
+      Array.from({ length: 650 }, () => flood.request("GET", "/api/turns")),
+    );
+    const refused = answers.filter(({ status }) => status === 429);
+    assert(refused.length > 0 && refused[0].body.error.code === "rate_limited", "never refused");
+    await alice.snapshot();
+  });
+
   await check("auth endpoints answer and refuse foreign origins", async () => {
     assert((await alice.ok("GET", "/api/auth/get-session")) === null, "nobody is signed in");
     const options = await alice.ok("GET", "/api/auth/passkey/generate-authenticate-options");

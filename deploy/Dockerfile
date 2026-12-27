@@ -17,6 +17,6 @@ COPY --from=build /app/apps/worker/public /app/public
 COPY --from=build --chown=65532:65532 /data /data
 VOLUME /data
 # Optional settings; empty means the default (apps/worker/src/env.ts).
-ENV COACH_MODEL="" DAILY_TOKEN_BUDGET="" MAX_SESSION_MINUTES="" MIN_TIMER_INTERVAL_SECONDS=""
+ENV COACH_MODEL="" DAILY_TOKEN_BUDGET="" SHARED_DAILY_TOKEN_BUDGET="" MAX_SESSION_MINUTES="" MIN_TIMER_INTERVAL_SECONDS=""
 # D1 and static assets are still behind --experimental in workerd.
 CMD ["--experimental", "--data-dir=/data"]

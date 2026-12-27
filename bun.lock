@@ -37,6 +37,7 @@
       "name": "@vitask/worker",
       "dependencies": {
         "@better-auth/cimd": "catalog:",
+        "@better-auth/core": "catalog:",
         "@better-auth/mcp": "catalog:",
         "@better-auth/oauth-provider": "catalog:",
         "@better-auth/passkey": "catalog:",
@@ -109,6 +110,7 @@
   ],
   "catalog": {
     "@better-auth/cimd": "1.7.31",
+    "@better-auth/core": "1.7.31",
     "@better-auth/mcp": "1.7.31",
     "@better-auth/oauth-provider": "1.7.31",
     "@better-auth/passkey": "1.7.31",

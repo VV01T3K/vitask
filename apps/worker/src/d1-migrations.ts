@@ -3,11 +3,13 @@
 // Bookkeeping is the `d1_migrations` table that wrangler uses.
 import betterAuth0001 from "../migrations/0001_better_auth.sql";
 import agents0002 from "../migrations/0002_agents.sql";
+import usage0003 from "../migrations/0003_usage.sql";
 
 /** Every file in migrations/, in order (a unit test keeps this list in step with the directory). */
 export const MIGRATIONS: readonly (readonly [name: string, sql: string])[] = [
   ["0001_better_auth.sql", betterAuth0001],
   ["0002_agents.sql", agents0002],
+  ["0003_usage.sql", usage0003],
 ];
 
 const BOOKKEEPING = `CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)`;

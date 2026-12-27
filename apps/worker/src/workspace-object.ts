@@ -1,5 +1,5 @@
 import * as SqliteClient from "@effect/sql-sqlite-do/SqliteClient";
-import { Agent, Alarm, Coach, Events, layerModel, Settings } from "@vitask/coach";
+import { Agent, Alarm, Coach, Events, layerModel, Settings, SharedBudget } from "@vitask/coach";
 import {
   ClientMessage,
   invalidInput,
@@ -23,6 +23,11 @@ import { type ToolName, TOOLS } from "./tools.ts";
 const decodeMessage = Schema.decodeUnknownResult(Schema.fromJsonString(ClientMessage), STRICT);
 const text = (message: ServerMessage) => JSON.stringify(message);
 
+/** Far more than a person with a few tabs and agents needs. */
+const REQUESTS_PER_MINUTE = 300;
+const MAX_SOCKETS = 30;
+const TOO_MANY = "Too many requests. Wait a minute and try again.";
+
 /**
  * One user's agent: a `Coach` on this object's own SQLite database, with the object's alarm as its clock and the open
  * WebSockets as its audience. Everything durable is in the database, so the object can be evicted at any moment.
@@ -30,6 +35,8 @@ const text = (message: ServerMessage) => JSON.stringify(message);
 export class WorkspaceObject extends DurableObject<Env> {
   readonly #runtime: ManagedRuntime.ManagedRuntime<Coach, unknown>;
   readonly #api: (request: Request) => Promise<Response>;
+  // In memory: a flood keeps the object there, and one that was evicted had no flood.
+  #window = { minute: 0, requests: 0 };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -42,8 +49,12 @@ export class WorkspaceObject extends DurableObject<Env> {
       }),
       Layer.succeed(Events, { publish: (event) => Effect.sync(() => this.#broadcast(event)) }),
       Layer.unwrap(
-        Effect.map(coaching(env), ({ settings, model }) =>
-          Layer.merge(Layer.succeed(Settings, settings), layerModel(model)),
+        Effect.map(coaching(env), ({ settings, shared, model }) =>
+          Layer.mergeAll(
+            Layer.succeed(Settings, settings),
+            Layer.succeed(SharedBudget, shared),
+            layerModel(model),
+          ),
         ),
       ),
     );
@@ -70,14 +81,23 @@ export class WorkspaceObject extends DurableObject<Env> {
     return this.#runtime.runPromise(Effect.flatMap(Coach, (coach) => coach.wake));
   }
 
-  override fetch(request: Request): Promise<Response> {
+  /** Counts a request; false when this workspace has had too many in this minute. */
+  #admit(): boolean {
+    const minute = Math.floor(Date.now() / 60_000);
+    if (this.#window.minute !== minute) this.#window = { minute, requests: 0 };
+    return ++this.#window.requests <= REQUESTS_PER_MINUTE;
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    if (!this.#admit()) return apiError("rate_limited", TOO_MANY);
     return request.headers.get("Upgrade")?.toLowerCase() === "websocket"
       ? this.#acceptSocket(request)
       : this.#api(request);
   }
 
   /** Runs a tool for one of the user's agents. `input` has been checked against the tool's schema (mcp.ts). */
-  runTool(agentName: string, tool: ToolName, input: unknown) {
+  async runTool(agentName: string, tool: ToolName, input: unknown) {
+    if (!this.#admit()) return { ok: false, answer: TOO_MANY };
     const run = TOOLS[tool].run as (input: unknown) => ReturnType<(typeof TOOLS)[ToolName]["run"]>;
     return this.#runtime.runPromise(
       run(input).pipe(
@@ -99,6 +119,8 @@ export class WorkspaceObject extends DurableObject<Env> {
         `Unsupported protocol; this server speaks ${PROTOCOL_VERSION}`,
       );
     }
+    if (this.ctx.getWebSockets().length >= MAX_SOCKETS)
+      return apiError("rate_limited", "This workspace is open in too many places.");
     const { 0: client, 1: server } = new WebSocketPair();
     const { tag, expiresAt } = admission(request);
     this.ctx.acceptWebSocket(server, [tag]);
@@ -128,6 +150,8 @@ export class WorkspaceObject extends DurableObject<Env> {
 
   override async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (openSockets([socket], Date.now()).length === 0) return;
+    // A client that asks this often is broken; it may connect again.
+    if (!this.#admit()) return socket.close(1008, TOO_MANY);
     const message = decodeMessage(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
     if (message._tag === "Failure") {
       socket.send(text({ type: "error", error: invalidInput(message.failure) }));

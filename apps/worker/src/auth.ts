@@ -159,6 +159,8 @@ export function authOptions(
       window: 60,
       max: 100,
       customRules: {
+        // Also what creates accounts, each with a workspace of its own (see `mayOpenWorkspace` in usage.ts).
+        "/passkey/verify-registration": { window: 60 * 60, max: 20 },
         "/passkey/*": { window: 60, max: 20 },
       },
     },

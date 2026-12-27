@@ -62,6 +62,7 @@ export default Alchemy.Stack(
         GROQ_BASE_URL: optional("GROQ_BASE_URL"),
         COACH_MODEL: optional("COACH_MODEL"),
         DAILY_TOKEN_BUDGET: optional("DAILY_TOKEN_BUDGET"),
+        SHARED_DAILY_TOKEN_BUDGET: optional("SHARED_DAILY_TOKEN_BUDGET"),
         MAX_SESSION_MINUTES: optional("MAX_SESSION_MINUTES"),
         MIN_TIMER_INTERVAL_SECONDS: optional("MIN_TIMER_INTERVAL_SECONDS"),
         ALLOWED_ORIGINS: optional("ALLOWED_ORIGINS"),
