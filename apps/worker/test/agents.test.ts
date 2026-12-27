@@ -86,6 +86,7 @@ class App implements OAuthClientProvider {
       client_name: name,
       redirect_uris: [CALLBACK],
       token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
     };
   }
   clientInformation() {
@@ -99,6 +100,9 @@ class App implements OAuthClientProvider {
   }
   saveTokens(tokens: NonNullable<App["saved"]>) {
     this.saved = tokens;
+  }
+  invalidateCredentials() {
+    this.saved = undefined;
   }
   redirectToAuthorization(url: URL) {
     this.authorizationUrl = url;
@@ -266,20 +270,23 @@ describe("connecting an agent", () => {
     const app = new App("Goner");
     const client = await signedIn(app, cookie);
     const agent = (await listAgents(auth, userId)).find((one) => one.name === "Goner")!;
+    const { clientId } = db
+      .prepare("SELECT clientId FROM oauthClient WHERE name = 'Goner'")
+      .get() as { clientId: string };
+    const refreshTokens = () =>
+      (
+        db
+          .prepare("SELECT count(*) AS n FROM oauthRefreshToken WHERE clientId = ?")
+          .get(clientId) as { n: number }
+      ).n;
+    expect(refreshTokens()).toBeGreaterThan(0);
     expect(await disconnectAgent(auth, "someone-else", agent.id)).toBe(false);
     expect(await disconnectAgent(auth, userId, agent.id)).toBe(true);
+    expect(refreshTokens()).toBe(0);
     app.authorizationUrl = undefined;
     await expect(client.callTool({ name: "get_workspace" })).rejects.toThrow();
     expect(app.authorizationUrl).toBeDefined(); // it has to ask again
-    const { clientId } = db
-      .prepare("SELECT clientId FROM oauthClient WHERE name = 'Goner'")
-      .get() as {
-      clientId: string;
-    };
     expect(await connectedAgent(auth, userId, clientId)).toBeUndefined();
-    expect(
-      db.prepare("SELECT count(*) AS n FROM oauthRefreshToken WHERE clientId = ?").get(clientId),
-    ).toEqual({ n: 0 });
   });
 
   it("does not turn a session into a token", async () => {

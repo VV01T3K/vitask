@@ -26,7 +26,6 @@ export type RunOptions = {
 export type CaseOutcome = {
   readonly run: CaseRun | null;
   readonly failures: string[];
-  readonly durationMs: number;
   readonly error: string | null;
 };
 
@@ -138,7 +137,6 @@ const runInside = Effect.fnUntraced(function* (testCase: EvalCase) {
 
 /** Runs one case against the real coach on an in-memory database: the code the Durable Object runs. */
 export async function runCase(testCase: EvalCase, options: RunOptions): Promise<CaseOutcome> {
-  const started = Date.now();
   const timeoutMs = options.timeoutMs ?? 300_000;
   const exit = await Effect.runPromiseExit(
     runInside(testCase).pipe(
@@ -152,9 +150,7 @@ export async function runCase(testCase: EvalCase, options: RunOptions): Promise<
       Effect.provide(layerCoach(options.model)),
     ),
   );
-  const durationMs = Date.now() - started;
-  if (Exit.isFailure(exit))
-    return { run: null, failures: [], durationMs, error: Cause.pretty(exit.cause) };
+  if (Exit.isFailure(exit)) return { run: null, failures: [], error: Cause.pretty(exit.cause) };
 
   const run: CaseRun = exit.value;
   const failures = run.turns
@@ -164,5 +160,5 @@ export async function runCase(testCase: EvalCase, options: RunOptions): Promise<
     const failure = check.run(run);
     if (failure !== undefined) failures.push(`${check.name}: ${failure}`);
   }
-  return { run, failures, durationMs, error: null };
+  return { run, failures, error: null };
 }

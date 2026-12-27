@@ -73,7 +73,13 @@ export function parseVerdict(text: string): JudgeVerdict | undefined {
   }
 }
 
-export type JudgeResult = { verdict: JudgeVerdict; tokens: number; costUsd: number };
+/** `reply` is what the judge said last; without a verdict in it, the case is not graded. */
+export type JudgeResult = {
+  verdict: JudgeVerdict | null;
+  reply: string;
+  tokens: number;
+  costUsd: number;
+};
 
 /** Asks the judge, once more if its first reply holds no verdict; rejects when the judge cannot be reached. */
 export async function judge(
@@ -84,20 +90,16 @@ export async function judge(
   const prompt = `Situation:\n${situationOf(testCase, run)}\n\nCase rubric: ${testCase.judge}\n\nThe coach's message:\n<<<\n${run.text}\n>>>`;
   let tokens = 0;
   let costUsd = 0;
-  let last = "";
+  let reply = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const answer = await Effect.runPromise(
       Effect.timeout(model.ask({ system: JUDGE_SYSTEM, prompt, maxTokens: 2000 }), 120_000),
     );
     tokens += answer.inputTokens + answer.outputTokens;
     costUsd += answer.costUsd ?? 0;
-    last = answer.text;
-    const verdict = parseVerdict(last);
-    if (verdict) return { verdict, tokens, costUsd };
+    reply = answer.text;
+    const verdict = parseVerdict(reply);
+    if (verdict) return { verdict, reply, tokens, costUsd };
   }
-  return {
-    verdict: { score: 1, pass: false, reason: `judge gave no verdict: ${last.slice(0, 200)}` },
-    tokens,
-    costUsd,
-  };
+  return { verdict: null, reply, tokens, costUsd };
 }

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import * as Effect from "effect/Effect";
+
 import { DATASET } from "../src/dataset.ts";
 import { fauxCoach, fauxJudge } from "../src/faux.ts";
 import { parseVerdict } from "../src/judge.ts";
@@ -68,6 +70,29 @@ describe("harness on the faux model", () => {
     const result = await suite([byId("hype-release")], " ");
     expect(result.results[0]?.status).toBe("fail");
     expect(result.results[0]?.failures.join()).toContain("model wrote the text");
+  });
+
+  it("leaves a case ungraded when the judge gives no verdict, and counts the time it took", async () => {
+    const judge = {
+      ...fauxJudge,
+      ask: () =>
+        Effect.delay(fauxJudge.ask({ system: "", prompt: "", maxTokens: 0 }), 30).pipe(
+          Effect.map((answer) => ({ ...answer, text: "I would rather not say." })),
+        ),
+    };
+    const { results, summary } = await runSuite([byId("hype-release")], {
+      model: fauxCoach(),
+      judge,
+      concurrency: 1,
+      budgetUsd: 1,
+    });
+    expect(results[0]).toMatchObject({
+      status: "error",
+      judge: null,
+      error: "judge gave no verdict: I would rather not say.",
+    });
+    expect(results[0]!.durationMs).toBeGreaterThanOrEqual(60);
+    expect(summary).toMatchObject({ errors: 1, failed: 0, judged: 0, meanJudgeScore: null });
   });
 
   it("skips cases once the budget is spent", async () => {
