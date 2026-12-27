@@ -60,7 +60,7 @@ What to know:
 To check a running stack:
 
 ```bash
-curl https://vitask.example.com/api/health          # {"ok":true,"protocol":2}
+curl https://vitask.example.com/api/health          # {"ok":true,"protocol":3}
 vpr --filter @vitask/worker test:integration:container                             # builds the image, runs it on its own volume
 E2E_BASE_URL=https://localhost:8443 vpr --filter @vitask/web test:e2e              # the browser test against a stack
 ```

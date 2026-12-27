@@ -64,7 +64,7 @@ beforeEach(() => {
   actions = [];
   clock = new Clock();
   online = true;
-  live = new LiveSocket("ws://test/api/ws?protocol=2", (action) => actions.push(action), {
+  live = new LiveSocket("ws://test/api/ws?protocol=3", (action) => actions.push(action), {
     createSocket: () => {
       const socket = new FakeSocket();
       sockets.push(socket);
@@ -80,7 +80,7 @@ beforeEach(() => {
 
 const statuses = () =>
   actions.flatMap((a) => (a.type === "connection" ? [a.connection.status] : []));
-const hello = { type: "hello", protocol: 2, snapshot: snapshot() };
+const hello = { type: "hello", protocol: 3, snapshot: snapshot() };
 
 describe("LiveSocket", () => {
   it("backs off exponentially with jitter, capped at 30 s", () => {

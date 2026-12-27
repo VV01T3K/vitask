@@ -9,10 +9,13 @@ export const initialState: State = {
   ops: [],
   turns: [],
   turnsLoaded: false,
+  changes: [],
+  changesLoaded: false,
   firing: {},
 };
 
 const TURNS_KEPT = 200;
+const CHANGES_KEPT = 200;
 const HYPES_KEPT = 20;
 
 type WithId = { id: string };
@@ -33,6 +36,18 @@ function upsertVersioned<T extends Versioned>(list: readonly T[], item: T): read
 
 function remove<T extends WithId>(list: readonly T[], id: string): readonly T[] {
   return list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list;
+}
+
+/** A log with newer copies of some entries; the rest stays, such as what arrived live after a request was sent. */
+function mergeLog<T extends WithId & { at: number }>(
+  log: readonly T[],
+  entries: readonly T[],
+  kept: number,
+): readonly T[] {
+  const known = new Set(entries.map((entry) => entry.id));
+  return [...entries, ...log.filter((entry) => !known.has(entry.id))]
+    .toSorted((a, b) => b.at - a.at)
+    .slice(0, kept);
 }
 
 function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
@@ -62,6 +77,7 @@ function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
     case "budget.updated":
       return { ...server, budget: event.budget };
     case "turn.logged":
+    case "agent.change":
       return server; // kept outside the snapshot, see `reduce`
   }
 }
@@ -94,6 +110,8 @@ function onEvent(state: State, event: ServerEvent): State {
     if (state.turns.some((turn) => turn.id === event.turn.id)) return state;
     return { ...state, turns: [event.turn, ...state.turns].slice(0, TURNS_KEPT) };
   }
+  if (event.type === "agent.change")
+    return { ...state, changes: mergeLog(state.changes, [event.change], CHANGES_KEPT) };
   if (!state.server) return state; // the coming hello covers it
   const server = applyEvent(state.server, event);
   let next: State = { ...state, server };
@@ -136,13 +154,18 @@ export function reduce(state: State, action: Action): State {
       };
     case "op.rollback":
       return { ...state, ops: remove(state.ops, action.opId) };
-    case "turns.loaded": {
-      // Keep turns logged live after the request was sent.
-      const known = new Set(action.turns.map((turn) => turn.id));
-      const newer = state.turns.filter((turn) => !known.has(turn.id));
-      const turns = [...newer, ...action.turns].sort((a, b) => b.at - a.at).slice(0, TURNS_KEPT);
-      return { ...state, turns, turnsLoaded: true };
-    }
+    case "turns.loaded":
+      return {
+        ...state,
+        turns: mergeLog(state.turns, action.turns, TURNS_KEPT),
+        turnsLoaded: true,
+      };
+    case "changes.loaded":
+      return {
+        ...state,
+        changes: mergeLog(state.changes, action.changes, CHANGES_KEPT),
+        changesLoaded: true,
+      };
     case "nudge.dismiss":
       return { ...state, firing: withoutKey(state.firing, action.timerId) };
   }

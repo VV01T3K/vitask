@@ -74,6 +74,17 @@ describe("the workspace API", () => {
     expect(body.turns).toMatchObject([{ trigger: "wrapup" }]);
   });
 
+  it("lists no changes until an agent makes one", async () => {
+    expect(await call("GET", "/api/changes?limit=5")).toEqual({
+      status: 200,
+      body: { changes: [] },
+    });
+    expect(refusal(await call("POST", "/api/changes/change_x/undo"))).toMatchObject({
+      status: 404,
+      code: "not_found",
+    });
+  });
+
   it("names the fields of a bad request", async () => {
     expect(refusal(await call("POST", "/api/tasks", { title: "", hack: true }))).toMatchObject({
       status: 400,

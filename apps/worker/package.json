@@ -10,8 +10,12 @@
     "fix": "vp check --fix"
   },
   "dependencies": {
+    "@better-auth/cimd": "catalog:",
+    "@better-auth/mcp": "catalog:",
+    "@better-auth/oauth-provider": "catalog:",
     "@better-auth/passkey": "catalog:",
     "@effect/sql-sqlite-do": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "@vitask/coach": "workspace:*",
     "@vitask/protocol": "workspace:*",
     "better-auth": "catalog:",
@@ -23,6 +27,7 @@
     "@effect/platform-bun": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
     "@types/node": "catalog:",
     "alchemy": "2.0.0-beta.88",
     "bun": "1.5.0",

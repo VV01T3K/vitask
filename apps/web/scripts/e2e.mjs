@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 import { createHost, sleep, standInForGroq } from "../../worker/scripts/hosts.mjs";
+import { connectAgent } from "./agent.mjs";
 
 const webDir = resolve(import.meta.dirname, "..");
 const shots = resolve(process.env.E2E_SCREENSHOTS ?? join(webDir, "test-results"));
@@ -120,8 +121,8 @@ try {
   });
 
   await step("the activity drawer shows the model request", async () => {
-    await page.getByRole("button", { name: "Agent activity" }).click();
-    const dialog = page.getByRole("dialog", { name: "Agent activity" });
+    await page.getByRole("button", { name: "AI activity" }).click();
+    const dialog = page.getByRole("dialog", { name: "AI activity" });
     await dialog.locator('tr[data-trigger="hype"]').first().waitFor({ timeout: 10_000 });
     const rows = await dialog.locator('tr[data-trigger="hype"]').count();
     await sleep(400); // the slide-in
@@ -151,36 +152,39 @@ try {
     const mobile = await phone.newPage();
     await mobile.goto(`${base}/dashboard`);
     await mobile.getByText("live", { exact: true }).waitFor({ timeout: 15_000 });
-    const overflow = await mobile.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
+    // Not `innerWidth`: a phone zooms out until everything fits, which makes that grow along.
+    const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - 390);
     await mobile.screenshot({ path: join(shots, "phone.png"), fullPage: true });
     await phone.close();
     if (overflow > 0) throw new Error(`horizontal overflow of ${overflow}px at phone width`);
   });
 
   // Accounts: a fresh browser with a virtual passkey authenticator (Chrome DevTools Protocol, WebAuthn domain).
-  const authContext = await browser.newContext({
-    ignoreHTTPSErrors: Boolean(target),
-    viewport: { width: 1280, height: 860 },
-    deviceScaleFactor: 2,
-    colorScheme: "dark",
-  });
-  const authPage = await authContext.newPage();
-  authPage.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
-  authPage.on("pageerror", (error) => consoleErrors.push(String(error)));
-  const cdp = await authContext.newCDPSession(authPage);
-  await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
+  const passkeyBrowser = async () => {
+    const authContext = await browser.newContext({
+      ignoreHTTPSErrors: Boolean(target),
+      viewport: { width: 1280, height: 860 },
+      deviceScaleFactor: 2,
+      colorScheme: "dark",
+    });
+    const authPage = await authContext.newPage();
+    authPage.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+    authPage.on("pageerror", (error) => consoleErrors.push(String(error)));
+    const cdp = await authContext.newCDPSession(authPage);
+    await cdp.send("WebAuthn.enable");
+    const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
+    return { authContext, authPage, cdp, authenticatorId };
+  };
+  const { authContext, authPage, cdp, authenticatorId } = await passkeyBrowser();
   const kept = "Keep this across devices";
   const taskButton = () => authPage.getByRole("button", { name: `Mark ${kept} complete` });
   const openDashboard = async () => {
@@ -229,8 +233,85 @@ try {
     await authPage.getByRole("button", { name: "Account", exact: true }).waitFor();
   });
 
+  let agent;
+  await step("an agent connects once its user signs in and allows it", async () => {
+    await authContext.clearCookies();
+    agent = await connectAgent("Claude", `${base}/mcp`, async (link) => {
+      await authPage.goto(link);
+      await authPage.getByRole("heading", { name: "Sign in to connect your agent" }).waitFor();
+      await authPage.screenshot({ path: join(shots, "connect-sign-in.png") });
+      await authPage.getByRole("button", { name: "Sign in with a passkey" }).click();
+      await authPage.getByRole("heading", { name: "Let Claude into your workspace?" }).waitFor();
+      await authPage.screenshot({ path: join(shots, "connect-allow.png") });
+      await authPage.getByRole("button", { name: "Allow" }).click();
+      await authPage.waitForURL(/127\.0\.0\.1.*callback/, { waitUntil: "commit" });
+    });
+    const { tools } = await agent.client.listTools();
+    return `${tools.length} tools`;
+  });
+
+  await step("what the agent adds shows up at once and can be undone", async () => {
+    await openDashboard();
+    await agent.client.callTool({
+      name: "add_tasks",
+      arguments: { tasks: [{ title: "Book the venue", steps: [{ title: "Compare prices" }] }] },
+    });
+    const added = authPage.getByRole("button", { name: "Mark Book the venue complete" });
+    await added.waitFor({ timeout: 10_000 });
+    await authPage.getByText("Added task: Book the venue and 1 more").waitFor();
+    await sleep(400); // the toast's entrance
+    await authPage.screenshot({ path: join(shots, "agent-toast.png") });
+    await authPage.getByRole("button", { name: "Undo", exact: true }).click();
+    await added.waitFor({ state: "detached" });
+    await taskButton().waitFor();
+  });
+
+  await step("the user sees what the agent did and disconnects it", async () => {
+    await agent.client.callTool({
+      name: "add_timer",
+      arguments: { label: "Stretch", intervalSeconds: 1800 },
+    });
+    await authPage.getByRole("button", { name: "Your agents" }).click();
+    const drawer = authPage.getByRole("dialog", { name: "Your agents" });
+    await drawer.getByText("Added timer: Stretch").waitFor();
+    await drawer.getByText(`${base}/mcp`).waitFor();
+    const disconnect = drawer.getByRole("button", { name: "Disconnect Claude" });
+    await disconnect.waitFor();
+    await sleep(400); // the slide-in
+    await authPage.screenshot({ path: join(shots, "agents-drawer.png") });
+    await disconnect.click();
+    await drawer.getByText("no agents yet").waitFor();
+    if (!(await agent.open()).signIn) throw new Error("the agent still gets in");
+    await authPage.keyboard.press("Escape");
+  });
+
+  await step("a new user makes their account on the way to connecting an agent", async () => {
+    const { authContext: newContext, authPage: newPage } = await passkeyBrowser();
+    await newPage.goto(`${base}/dashboard`);
+    const input = newPage.getByRole("textbox", { name: "Add task" });
+    await input.fill("From before the account");
+    await input.press("Enter");
+    await newPage
+      .getByRole("button", { name: "Mark From before the account complete" })
+      .waitFor({ timeout: 10_000 });
+    const { client } = await connectAgent("Cursor", `${base}/mcp`, async (link) => {
+      await newPage.goto(link);
+      await newPage.getByRole("button", { name: "Create account with a passkey" }).click();
+      await newPage.getByRole("button", { name: "Allow" }).click();
+      await newPage.waitForURL(/127\.0\.0\.1.*callback/, { waitUntil: "commit" });
+    });
+    const { content } = await client.callTool({ name: "get_workspace" });
+    await newContext.close();
+    if (!content[0].text.includes("From before the account"))
+      throw new Error(`the agent sees ${content[0].text}`);
+  });
+
   await step("phone width account menu", async () => {
     await authPage.setViewportSize({ width: 390, height: 844 });
+    await authPage.getByRole("button", { name: "Your agents" }).click();
+    await sleep(400); // the slide-in
+    await authPage.screenshot({ path: join(shots, "agents-phone.png") });
+    await authPage.keyboard.press("Escape");
     await authPage.getByRole("button", { name: "Account", exact: true }).click();
     await authPage.getByRole("dialog", { name: "Signed in" }).waitFor();
     await sleep(200);

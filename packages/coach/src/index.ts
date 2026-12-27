@@ -1,3 +1,4 @@
+export * from "./changes.ts";
 export * from "./coach.ts";
 export * from "./config.ts";
 export * from "./host.ts";

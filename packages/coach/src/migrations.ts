@@ -119,6 +119,19 @@ const MIGRATIONS = {
       yield* sql`INSERT INTO timers ${sql.insert(row)}`;
     }
   }),
+  "0002_agent_changes": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE changes (
+      id TEXT PRIMARY KEY,
+      at INTEGER NOT NULL,
+      agentName TEXT NOT NULL,
+      action TEXT NOT NULL,
+      title TEXT NOT NULL,
+      tasks TEXT NOT NULL,
+      timers TEXT NOT NULL,
+      undoneAt INTEGER
+    )`;
+  }),
 };
 
 export const migrate = Migrator.make({})({

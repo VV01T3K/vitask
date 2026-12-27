@@ -1,27 +1,32 @@
-import { Sparkle, X } from "lucide-react";
-import { useEffect } from "react";
+import { Bot, Sparkle, X } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { describeChange } from "../lib/changes.ts";
 import { useClient } from "../state/client.tsx";
+import { buttonClass, cx } from "./ui.tsx";
 
 const TOAST_MS = 5000;
 
-function CoachToast({
+function ToastCard({
+  from,
   title,
   message,
   toastId,
+  children,
 }: {
+  from: ReactNode;
   title: string;
   message: string;
   toastId: string | number;
+  children?: ReactNode;
 }) {
   return (
     <div className="vitask-hype-toast" role="status">
       <div className="vitask-hype-toast-body">
         <div className="vitask-hype-toast-header">
           <span className="text-vitask-teal font-vitask-mono inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold tracking-[0.12em] uppercase">
-            <Sparkle aria-hidden="true" size={9} strokeWidth={2.5} />
-            AI
+            {from}
           </span>
           <span className="text-vitask-text-secondary min-w-0 flex-1 truncate text-[11px]">
             {title}
@@ -35,23 +40,40 @@ function CoachToast({
             <X aria-hidden="true" size={11} strokeWidth={2} />
           </button>
         </div>
-        <p className="text-vitask-text-primary text-[13px] leading-[1.55]">{message}</p>
+        <p className="text-vitask-text-primary text-[13px] leading-[1.55] [overflow-wrap:anywhere]">
+          {message}
+        </p>
+        {children}
       </div>
       <div aria-hidden="true" className="vitask-hype-toast-progress" />
     </div>
   );
 }
 
-/** Toasts for what the coach writes: a cheer for a finished task, a care nudge. */
+const COACH = (
+  <>
+    <Sparkle aria-hidden="true" size={9} strokeWidth={2.5} />
+    AI
+  </>
+);
+const AGENT = (
+  <>
+    <Bot aria-hidden="true" size={11} strokeWidth={2.25} />
+    Agent
+  </>
+);
+
+/** Toasts for what the coach writes (a cheer for a finished task, a care nudge) and for what an agent changes. */
 export function Notifications() {
-  const { store } = useClient();
+  const { store, actions } = useClient();
   useEffect(
     () =>
       store.onMessage((message) => {
         if (message.type === "hype" && message.hype.message)
           toast.custom(
             (id) => (
-              <CoachToast
+              <ToastCard
+                from={COACH}
                 message={message.hype.message!}
                 title={message.hype.taskTitle}
                 toastId={id}
@@ -65,7 +87,8 @@ export function Notifications() {
         if (message.type === "nudge")
           toast.custom(
             (id) => (
-              <CoachToast
+              <ToastCard
+                from={COACH}
                 message={message.nudge.message}
                 title={message.nudge.timerLabel}
                 toastId={id}
@@ -76,8 +99,34 @@ export function Notifications() {
               id: `nudge-${message.nudge.id}`,
             },
           );
+        if (message.type === "agent.change") {
+          const { change } = message;
+          if (change.undoneAt !== null) toast.dismiss(change.id);
+          else
+            toast.custom(
+              (id) => (
+                <ToastCard
+                  from={AGENT}
+                  message={describeChange(change)}
+                  title={change.agentName}
+                  toastId={id}
+                >
+                  {change.undoable ? (
+                    <button
+                      className={cx(buttonClass.secondary, "self-start px-3 py-1")}
+                      onClick={() => void actions.undoChange(change.id)}
+                      type="button"
+                    >
+                      Undo
+                    </button>
+                  ) : null}
+                </ToastCard>
+              ),
+              { duration: TOAST_MS, id: change.id },
+            );
+        }
       }),
-    [store],
+    [store, actions],
   );
   return null;
 }

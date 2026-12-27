@@ -130,6 +130,45 @@ export const Hype = Schema.Struct({
 });
 export type Hype = typeof Hype.Type;
 
+/** What a user's own agent (Claude, ChatGPT, Cursor...) can do in the workspace over MCP. */
+export const AgentAction = Schema.Literals([
+  "task.created",
+  "task.updated",
+  "task.completed",
+  "task.reopened",
+  "task.deleted",
+  "timer.created",
+  "timer.updated",
+  "timer.deleted",
+  "session.started",
+  "session.ended",
+]);
+export type AgentAction = typeof AgentAction.Type;
+
+/** One thing such an agent did, applied at once; the user can undo it afterwards. */
+export const AgentChange = Schema.Struct({
+  id: Id,
+  at: Timestamp,
+  agentName: Schema.String,
+  action: AgentAction,
+  /** The task or timer it was about, as it was called then; empty for a session. */
+  title: Schema.String,
+  /** The fields an update changed. */
+  fields: Schema.Array(Schema.String),
+  /** False once it is undone, and for sessions. The server can still refuse, when it was changed again since. */
+  undoable: Schema.Boolean,
+  undoneAt: Schema.NullOr(Timestamp),
+});
+export type AgentChange = typeof AgentChange.Type;
+
+/** An agent the user has let into their workspace. */
+export const ConnectedAgent = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  connectedAt: Timestamp,
+});
+export type ConnectedAgent = typeof ConnectedAgent.Type;
+
 /** What a model request was for. */
 export const Trigger = Schema.Literals(["hype", "nudge", "wrapup"]);
 export type Trigger = typeof Trigger.Type;

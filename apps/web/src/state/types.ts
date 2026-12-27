@@ -1,4 +1,5 @@
 import type {
+  AgentChange,
   CareTimer,
   ErrorCode,
   Nudge,
@@ -50,6 +51,9 @@ export type State = {
   /** Newest first. */
   turns: readonly TurnLogEntry[];
   turnsLoaded: boolean;
+  /** What the user's own agents did, newest first. */
+  changes: readonly AgentChange[];
+  changesLoaded: boolean;
   /** Nudges that arrived while the page was open and wait for the user, by timer id. */
   firing: Record<string, Nudge>;
 };
@@ -62,4 +66,5 @@ export type Action =
   | { type: "op.commit"; opId: string; result: OpResult }
   | { type: "op.rollback"; opId: string }
   | { type: "turns.loaded"; turns: readonly TurnLogEntry[] }
+  | { type: "changes.loaded"; changes: readonly AgentChange[] }
   | { type: "nudge.dismiss"; timerId: string };

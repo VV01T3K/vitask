@@ -3,6 +3,9 @@ packages:
   - packages/*
 
 catalog:
+  "@better-auth/cimd": 1.7.31
+  "@better-auth/mcp": 1.7.31
+  "@better-auth/oauth-provider": 1.7.31
   "@better-auth/passkey": 1.7.31
   "@effect/platform-bun": 4.2.1
   "@effect/platform-node": 4.2.1
@@ -10,6 +13,8 @@ catalog:
   "@effect/sql-sqlite-node": 4.2.1
   "@fontsource-variable/geist": ^5.2.8
   "@fontsource-variable/geist-mono": ^5.2.7
+  "@modelcontextprotocol/client": 2.3.1
+  "@modelcontextprotocol/server": 2.3.1
   "@tanstack/ai": 1.16.0
   "@types/node": ^24
   better-auth: 1.7.31

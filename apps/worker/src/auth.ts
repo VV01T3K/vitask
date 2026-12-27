@@ -1,5 +1,8 @@
+import { cimd } from "@better-auth/cimd";
+import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { jwt } from "better-auth/plugins";
 
 import { workspaceForNewAccount, type Accounts } from "./identity.ts";
 
@@ -13,6 +16,11 @@ export type AuthSettings = {
   /** Other origins allowed to call the API (a UI dev server on another port). */
   readonly extraOrigins: readonly string[];
 };
+
+/** The address people give their agent. Tokens for agents are only good there. */
+export const mcpUrl = (appUrl: string) => `${appUrl}/mcp`;
+/** The one thing an agent can be allowed: to work in the user's workspace. */
+export const AGENT_SCOPE = "workspace";
 
 type Adapter = {
   count(query: { model: string; where: { field: string; value: string }[] }): Promise<number>;
@@ -38,6 +46,8 @@ export function authOptions(settings: AuthSettings, database: BetterAuthOptions[
     baseURL: app.origin,
     basePath: "/api/auth",
     secret: settings.secret,
+    // Would turn a session into a token with the same signature as the agents' tokens.
+    disabledPaths: ["/token"],
     database,
     trustedOrigins: [app.origin, ...settings.extraOrigins],
     user: {
@@ -77,6 +87,29 @@ export function authOptions(settings: AuthSettings, database: BetterAuthOptions[
             return { userId: created.id };
           },
         },
+      }),
+      // Signs the agents' access tokens.
+      jwt({ disableSettingJwtHeader: true }),
+      // The sign-in for agents (OAuth 2.1): the web app shows the pages, the user signs in there and allows the agent.
+      mcp({
+        resource: mcpUrl(app.origin),
+        loginPage: "/connect/sign-in",
+        consentPage: "/connect",
+        scopes: [AGENT_SCOPE, "offline_access"],
+        // Agents' apps introduce themselves with a document at their own address (cimd below). Some, such as Cursor,
+        // still register instead.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultApplicationType: "infer",
+        // Nobody else has a reason to make clients.
+        clientPrivileges: () => false,
+      }),
+      cimd({
+        metadataProfile: "mcp-2026-07-28",
+        // Fetches an address a stranger chose. Cloudflare, and workerd in the container, connect to public addresses
+        // only and check that on the connection itself, so it cannot reach into a private network. `alchemy dev` does
+        // connect to private ones, but serves this machine only.
+        fetchClientMetadataResource: (input, init) => fetch(input, { ...init, redirect: "manual" }),
       }),
     ],
     databaseHooks: {

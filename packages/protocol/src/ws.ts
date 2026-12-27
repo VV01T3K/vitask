@@ -1,7 +1,17 @@
 import * as Schema from "effect/Schema";
 
 import { PROTOCOL_VERSION, Snapshot } from "./api.ts";
-import { BudgetStatus, CareTimer, Hype, Id, Nudge, Session, Task, TurnLogEntry } from "./domain.ts";
+import {
+  AgentChange,
+  BudgetStatus,
+  CareTimer,
+  Hype,
+  Id,
+  Nudge,
+  Session,
+  Task,
+  TurnLogEntry,
+} from "./domain.ts";
 import { ApiError } from "./errors.ts";
 
 const message = <const Type extends string, const Fields extends Schema.Struct.Fields>(
@@ -22,6 +32,8 @@ const events = [
   message("session.updated", { session: Session }),
   message("nudge", { nudge: Nudge }),
   message("hype", { hype: Hype }),
+  /** An agent changed something, or the user undid it; comes after the events of the change itself. */
+  message("agent.change", { change: AgentChange }),
   message("turn.logged", { turn: TurnLogEntry }),
   message("budget.updated", { budget: BudgetStatus }),
 ] as const;

@@ -2,11 +2,13 @@ import {
   LIMITS,
   PROTOCOL_VERSION,
   refuse,
+  type AgentAction,
   type CareTimer,
   type CreateTaskBody,
   type CreateTimerBody,
   type Hype,
   type Nudge,
+  type ServerEvent,
   type Session,
   type Snapshot,
   type Task,
@@ -20,6 +22,7 @@ import * as Fiber from "effect/Fiber";
 import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 
+import { Agent, changedFields, type Image, type StoredChange, toAgentChange } from "./changes.ts";
 import { Settings } from "./config.ts";
 import { Alarm, Events } from "./host.ts";
 import { newId } from "./ids.ts";
@@ -39,6 +42,11 @@ type Job = { readonly key: string; readonly run: Effect.Effect<void> };
 
 const noTask = (id: string) => refuse("not_found", `No task with id ${id}.`);
 const noTimer = (id: string) => refuse("not_found", `No timer with id ${id}.`);
+
+/** A task for `createTasks`, with its steps. */
+export type NewTask = Omit<CreateTaskBody, "id"> & {
+  readonly steps?: readonly Pick<CreateTaskBody, "title" | "notes" | "estimateMinutes">[];
+};
 
 /**
  * One user's agent: their tasks, care timers and focus sessions, and the texts it writes about them.
@@ -202,57 +210,238 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     const kick = Effect.andThen(startDue, setAlarm);
 
     // ---------------------------------------------------------------------------------------------------------------
+    // The log of what the user's own agents change
+
+    /** Logs a change when an agent makes it; runs in the transaction of the change. */
+    const note = Effect.fnUntraced(function* (
+      action: AgentAction,
+      title: string,
+      images: {
+        readonly tasks?: readonly Image<Task>[];
+        readonly timers?: readonly Image<CareTimer>[];
+      } = {},
+    ) {
+      const agent = yield* Agent;
+      if (!agent) return undefined;
+      const change: StoredChange = {
+        id: newId("change"),
+        at: yield* Clock.currentTimeMillis,
+        agentName: agent.name,
+        action,
+        title,
+        tasks: images.tasks ?? [],
+        timers: images.timers ?? [],
+        undoneAt: null,
+      };
+      yield* store.insertChange(change);
+      return change;
+    });
+
+    const publishNote = (change: StoredChange | undefined) =>
+      change
+        ? events.publish({ type: "agent.change", change: toAgentChange(change) })
+        : Effect.void;
+
+    const deleteTaskRows = (id: string) =>
+      Effect.map(store.deleteTask(id), (removed) =>
+        // The task first, then its steps.
+        removed.toSorted((a, b) => Number(b.id === id) - Number(a.id === id)),
+      );
+
+    /**
+     * Puts back what an agent changed, if nobody changed the same things since; otherwise it refuses, and the
+     * transaction leaves everything as it is.
+     */
+    const undoChange = Effect.fn("Coach.undoChange")(function* (id: string) {
+      const now = yield* Clock.currentTimeMillis;
+      const { change, published } = yield* store.transaction(
+        Effect.gen(function* () {
+          const found = yield* store.change(id);
+          if (!found) return yield* refuse("not_found", `No change with id ${id}.`);
+          if (!toAgentChange(found).undoable)
+            return yield* refuse(
+              "conflict",
+              found.undoneAt === null ? "This cannot be undone." : "This is already undone.",
+            );
+          const changedSince = (title: string) =>
+            refuse("conflict", `"${title}" was changed again since, so this cannot be undone.`);
+          const undone: ServerEvent[] = [];
+
+          // Steps come after their task, so in reverse a task is handled once its steps are.
+          for (const { before, after } of found.tasks.toReversed()) {
+            if (!after) {
+              if (!before) continue;
+              if ((yield* store.tasks).length >= LIMITS.tasksTotal)
+                return yield* refuse("conflict", "There is no room for this task any more.");
+              const task = { ...before, updatedAt: now };
+              yield* store.insertTask(task);
+              undone.push({ type: "task.upserted", task });
+              continue;
+            }
+            const current = yield* store.task(after.id);
+            if (!before) {
+              if (!current) continue; // deleted since
+              const steps = (yield* store.tasks).some((task) => task.parentId === after.id);
+              if (steps || changedFields(after, current).length > 0)
+                return yield* changedSince(current.title);
+              yield* store.deleteTask(after.id);
+              undone.push({ type: "task.deleted", id: after.id });
+              continue;
+            }
+            const fields = changedFields(before, after);
+            if (!current || fields.some((field) => current[field] !== after[field]))
+              return yield* changedSince(after.title);
+            const task = yield* store.updateTask(after.id, {
+              ...Object.fromEntries(fields.map((field) => [field, before[field]])),
+              ...(fields.includes("status") ? { completedAt: before.completedAt } : {}),
+              updatedAt: now,
+            });
+            if (task) undone.push({ type: "task.upserted", task });
+          }
+          for (const { before } of found.tasks) {
+            const parentId = before?.parentId;
+            if (parentId && !(yield* store.task(parentId)))
+              return yield* refuse("conflict", "The task this was a step of is gone.");
+          }
+
+          for (const { before, after } of found.timers) {
+            if (!after) {
+              if (!before) continue;
+              if ((yield* store.timers).length >= LIMITS.timersTotal)
+                return yield* refuse("conflict", "There is no room for this timer any more.");
+              const timer = {
+                ...before,
+                nextFireAt: yield* firstFire(before, now),
+                updatedAt: now,
+              };
+              yield* store.insertTimer(timer);
+              undone.push({ type: "timer.upserted", timer });
+              continue;
+            }
+            const current = yield* store.timer(after.id);
+            if (!before) {
+              if (!current) continue;
+              if (changedFields(after, current).length > 0)
+                return yield* changedSince(current.label);
+              yield* store.deleteTimer(after.id);
+              undone.push({ type: "timer.deleted", id: after.id });
+              continue;
+            }
+            const fields = changedFields(before, after);
+            if (!current || fields.some((field) => current[field] !== after[field]))
+              return yield* changedSince(after.label);
+            const timer = yield* changeTimer(
+              current,
+              Object.fromEntries(fields.map((field) => [field, before[field]])),
+              now,
+            );
+            if (timer) undone.push({ type: "timer.upserted", timer });
+          }
+
+          const marked = yield* store.markUndone(id, now);
+          return { change: marked ?? found, published: undone };
+        }),
+      );
+      yield* Effect.forEach(published, events.publish, { discard: true });
+      yield* publishNote(change);
+      yield* kick;
+      return toAgentChange(change);
+    });
+
+    // ---------------------------------------------------------------------------------------------------------------
     // Tasks
 
-    const createTask = Effect.fn("Coach.createTask")(function* ({ id, ...input }: CreateTaskBody) {
+    /** The task that `input` makes next to the `existing` ones, or why there cannot be one. */
+    const newTask = Effect.fnUntraced(function* (
+      existing: readonly Task[],
+      { id, ...input }: CreateTaskBody,
+    ) {
       const parentId = input.parentId ?? null;
-      const { task, isNew } = yield* store.transaction(
+      if (existing.length >= LIMITS.tasksTotal)
+        return yield* refuse(
+          "limit_reached",
+          `A workspace holds at most ${LIMITS.tasksTotal} tasks.`,
+        );
+      const siblings = existing.filter((other) => other.parentId === parentId);
+      if (parentId !== null) {
+        const parent = existing.find((other) => other.id === parentId);
+        if (!parent) return yield* noTask(parentId);
+        if (parent.parentId !== null)
+          return yield* refuse("limit_reached", "Steps cannot have steps of their own.");
+        if (siblings.length >= LIMITS.stepsPerTask)
+          return yield* refuse("limit_reached", `A task has at most ${LIMITS.stepsPerTask} steps.`);
+      }
+      const now = yield* Clock.currentTimeMillis;
+      return {
+        id: id ?? newId("task"),
+        title: input.title,
+        notes: input.notes ?? "",
+        status: "open",
+        parentId,
+        estimateMinutes: input.estimateMinutes ?? null,
+        order: siblings.reduce((max, other) => Math.max(max, other.order), 0) + 1,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      } satisfies Task;
+    });
+
+    const createTask = Effect.fn("Coach.createTask")(function* (input: CreateTaskBody) {
+      const { task, isNew, noted } = yield* store.transaction(
         Effect.gen(function* () {
           const tasks = yield* store.tasks;
-          const existing = tasks.find((other) => other.id === id);
+          const existing = tasks.find((other) => other.id === input.id);
           if (existing) return { task: existing, isNew: false };
-          if (tasks.length >= LIMITS.tasksTotal)
-            return yield* refuse(
-              "limit_reached",
-              `A workspace holds at most ${LIMITS.tasksTotal} tasks.`,
-            );
-          const siblings = tasks.filter((other) => other.parentId === parentId);
-          if (parentId !== null) {
-            const parent = tasks.find((other) => other.id === parentId);
-            if (!parent) return yield* noTask(parentId);
-            if (parent.parentId !== null)
-              return yield* refuse("limit_reached", "Steps cannot have steps of their own.");
-            if (siblings.length >= LIMITS.stepsPerTask)
-              return yield* refuse(
-                "limit_reached",
-                `A task has at most ${LIMITS.stepsPerTask} steps.`,
-              );
-          }
-          const now = yield* Clock.currentTimeMillis;
-          const created: Task = {
-            id: id ?? newId("task"),
-            title: input.title,
-            notes: input.notes ?? "",
-            status: "open",
-            parentId,
-            estimateMinutes: input.estimateMinutes ?? null,
-            order: siblings.reduce((max, other) => Math.max(max, other.order), 0) + 1,
-            createdAt: now,
-            updatedAt: now,
-            completedAt: null,
-          };
+          const created = yield* newTask(tasks, input);
           yield* store.insertTask(created);
-          return { task: created, isNew: true };
+          const change = yield* note("task.created", created.title, {
+            tasks: [{ before: null, after: created }],
+          });
+          return { task: created, isNew: true, noted: change };
         }),
       );
       if (isNew) yield* events.publish({ type: "task.upserted", task });
+      yield* publishNote(noted);
       return task;
+    });
+
+    /** Creates several tasks with their steps as one change: all of them, or none. */
+    const createTasks = Effect.fn("Coach.createTasks")(function* (inputs: readonly NewTask[]) {
+      const { created, noted } = yield* store.transaction(
+        Effect.gen(function* () {
+          const tasks = [...(yield* store.tasks)];
+          const added: Task[] = [];
+          const add = Effect.fnUntraced(function* (input: CreateTaskBody) {
+            const task = yield* newTask(tasks, input);
+            yield* store.insertTask(task);
+            tasks.push(task);
+            added.push(task);
+            return task;
+          });
+          for (const { steps = [], ...input } of inputs) {
+            const task = yield* add(input);
+            for (const step of steps) yield* add({ ...step, parentId: task.id });
+          }
+          const title = added[0]?.title ?? "";
+          const change = yield* note(
+            "task.created",
+            added.length > 1 ? `${title} and ${added.length - 1} more` : title,
+            { tasks: added.map((after) => ({ before: null, after })) },
+          );
+          return { created: added, noted: change };
+        }),
+      );
+      yield* Effect.forEach(created, (task) => events.publish({ type: "task.upserted", task }), {
+        discard: true,
+      });
+      yield* publishNote(noted);
+      return created;
     });
 
     /** Completing a task records when, and has the coach write a short celebration, once per task. */
     const updateTask = Effect.fn("Coach.updateTask")(function* (id: string, body: UpdateTaskBody) {
       const now = yield* Clock.currentTimeMillis;
-      const { task, claimed } = yield* store.transaction(
+      const { task, claimed, noted } = yield* store.transaction(
         Effect.gen(function* () {
           const before = yield* store.task(id);
           if (!before) return yield* noTask(id);
@@ -274,20 +463,42 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
                 createdAt: now,
               })
             : undefined;
-          return { task: updated, claimed: hype !== undefined };
+          const change =
+            changedFields(before, updated).length > 0
+              ? yield* note(
+                  status === before.status
+                    ? "task.updated"
+                    : status === "done"
+                      ? "task.completed"
+                      : "task.reopened",
+                  updated.title,
+                  { tasks: [{ before, after: updated }] },
+                )
+              : undefined;
+          return { task: updated, claimed: hype !== undefined, noted: change };
         }),
       );
       yield* events.publish({ type: "task.upserted", task });
+      yield* publishNote(noted);
       if (claimed) yield* kick;
       return task;
     });
 
     const deleteTask = Effect.fn("Coach.deleteTask")(function* (id: string) {
-      const removed = yield* store.deleteTask(id);
-      if (removed.length === 0) return yield* noTask(id);
-      yield* Effect.forEach(removed, (taskId) =>
-        events.publish({ type: "task.deleted", id: taskId }),
+      const { removed, noted } = yield* store.transaction(
+        Effect.gen(function* () {
+          const rows = yield* deleteTaskRows(id);
+          if (!rows[0]) return yield* noTask(id);
+          const change = yield* note("task.deleted", rows[0].title, {
+            tasks: rows.map((before) => ({ before, after: null })),
+          });
+          return { removed: rows, noted: change };
+        }),
       );
+      yield* Effect.forEach(removed, (task) =>
+        events.publish({ type: "task.deleted", id: task.id }),
+      );
+      yield* publishNote(noted);
     });
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -315,7 +526,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     const createTimer = Effect.fn("Coach.createTimer")(function* (body: CreateTimerBody) {
       yield* checkInterval(body.intervalSeconds);
       const now = yield* Clock.currentTimeMillis;
-      const timer = yield* store.transaction(
+      const { timer, noted } = yield* store.transaction(
         Effect.gen(function* () {
           if ((yield* store.timers).length >= LIMITS.timersTotal)
             return yield* refuse(
@@ -338,44 +549,72 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
             updatedAt: now,
           };
           yield* store.insertTimer(created);
-          return created;
+          const change = yield* note("timer.created", created.label, {
+            timers: [{ before: null, after: created }],
+          });
+          return { timer: created, noted: change };
         }),
       );
       yield* events.publish({ type: "timer.upserted", timer });
+      yield* publishNote(noted);
       yield* kick;
       return timer;
     });
 
     /** Turning a timer on or changing its interval starts its countdown over. */
+    const changeTimer = Effect.fnUntraced(function* (
+      before: CareTimer,
+      body: UpdateTimerBody,
+      now: number,
+    ) {
+      const after = { ...before, ...body };
+      const restart =
+        after.enabled !== before.enabled || after.intervalSeconds !== before.intervalSeconds;
+      return yield* store.updateTimer(before.id, {
+        ...body,
+        nextFireAt: restart ? yield* firstFire(after, now) : before.nextFireAt,
+        updatedAt: now,
+      });
+    });
+
     const updateTimer = Effect.fn("Coach.updateTimer")(function* (
       id: string,
       body: UpdateTimerBody,
     ) {
       yield* checkInterval(body.intervalSeconds);
       const now = yield* Clock.currentTimeMillis;
-      const timer = yield* store.transaction(
+      const { timer, noted } = yield* store.transaction(
         Effect.gen(function* () {
           const before = yield* store.timer(id);
-          if (!before) return yield* noTimer(id);
-          const after = { ...before, ...body };
-          const restart =
-            after.enabled !== before.enabled || after.intervalSeconds !== before.intervalSeconds;
-          const updated = yield* store.updateTimer(id, {
-            ...body,
-            nextFireAt: restart ? yield* firstFire(after, now) : before.nextFireAt,
-            updatedAt: now,
-          });
-          return updated ?? (yield* noTimer(id));
+          const updated = before && (yield* changeTimer(before, body, now));
+          if (!updated) return yield* noTimer(id);
+          const change =
+            changedFields(before, updated).length > 0
+              ? yield* note("timer.updated", updated.label, {
+                  timers: [{ before, after: updated }],
+                })
+              : undefined;
+          return { timer: updated, noted: change };
         }),
       );
       yield* events.publish({ type: "timer.upserted", timer });
+      yield* publishNote(noted);
       yield* kick;
       return timer;
     });
 
     const deleteTimer = Effect.fn("Coach.deleteTimer")(function* (id: string) {
-      if (!(yield* store.deleteTimer(id))) return yield* noTimer(id);
+      const noted = yield* store.transaction(
+        Effect.gen(function* () {
+          const before = yield* store.deleteTimer(id);
+          if (!before) return yield* noTimer(id);
+          return yield* note("timer.deleted", before.label, {
+            timers: [{ before, after: null }],
+          });
+        }),
+      );
       yield* events.publish({ type: "timer.deleted", id });
+      yield* publishNote(noted);
       yield* kick;
     });
 
@@ -385,7 +624,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     /** Starts every timer that is on. A session that is already open is returned as it is. */
     const startSession = Effect.fn("Coach.startSession")(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const { session, started } = yield* store.transaction(
+      const { session, started, noted } = yield* store.transaction(
         Effect.gen(function* () {
           const open = yield* store.openSession;
           if (open) return { session: open, started: undefined };
@@ -400,12 +639,17 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
             debriefSource: null,
           };
           yield* store.insertSession(created);
-          return { session: created, started: yield* setTimers(now) };
+          return {
+            session: created,
+            started: yield* setTimers(now),
+            noted: yield* note("session.started", ""),
+          };
         }),
       );
       if (!started) return session;
       yield* events.publish({ type: "session.updated", session });
       yield* publishTimers(started);
+      yield* publishNote(noted);
       yield* kick;
       return session;
     });
@@ -440,12 +684,18 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
             endedAt: now,
             endReason,
           });
-          return moved && { session: moved, timers: yield* setTimers(now) };
+          if (!moved) return undefined;
+          return {
+            session: moved,
+            timers: yield* setTimers(now),
+            noted: endReason === "user" ? yield* note("session.ended", "") : undefined,
+          };
         }),
       );
       if (!stopped) return;
       yield* events.publish({ type: "session.updated", session: stopped.session });
       yield* publishTimers(stopped.timers);
+      yield* publishNote(stopped.noted);
     });
 
     /** Ends the session and waits for the debrief, but not longer than `patience`; it is written either way. */
@@ -482,7 +732,11 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       wake,
       snapshot,
       turns: store.turns,
+      changes: (limit: number) =>
+        Effect.map(store.changes(limit), (changes) => changes.map(toAgentChange)),
+      undoChange,
       createTask,
+      createTasks,
       updateTask,
       deleteTask,
       createTimer,

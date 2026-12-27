@@ -1,5 +1,5 @@
 import { Sparkle, X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 export function cx(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -122,6 +122,42 @@ export function ModalHeader({
       <button aria-label="Close" className={buttonClass.icon} onClick={onClose} type="button">
         <X aria-hidden="true" size={16} />
       </button>
+    </div>
+  );
+}
+
+/** A modal that slides in from the side, as wide as `className` lets it be. */
+export function Drawer({
+  title,
+  onClose,
+  className,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  className: string;
+  children: ReactNode;
+}) {
+  const dialog = useDialogFocus(onClose);
+  const titleId = useId();
+  return (
+    <div
+      className="vitask-modal-backdrop fixed inset-0 z-[100] flex justify-end bg-[var(--vitask-backdrop)]"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <div
+        aria-labelledby={titleId}
+        aria-modal="true"
+        className={cx(
+          "vitask-drawer-in bg-vitask-surface border-vitask-border-bright flex h-full w-full flex-col border-l shadow-[0_20px_60px_rgba(0,0,0,0.5)]",
+          className,
+        )}
+        ref={dialog}
+        role="dialog"
+      >
+        <ModalHeader id={titleId} onClose={onClose} title={title} />
+        {children}
+      </div>
     </div>
   );
 }

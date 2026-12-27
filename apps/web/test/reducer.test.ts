@@ -3,12 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { initialState, reduce } from "../src/state/reducer.ts";
 import type { Action, State } from "../src/state/types.ts";
 import { viewTasks, viewTimers } from "../src/state/view.ts";
-import { nudge, session, snapshot, task, timer, turn } from "./fixtures.ts";
+import { change, nudge, session, snapshot, task, timer, turn } from "./fixtures.ts";
 
 const run = (state: State, ...actions: Action[]) => actions.reduce(reduce, state);
 const hello = (snap = snapshot()): Action => ({
   type: "message",
-  message: { type: "hello", protocol: 2, snapshot: snap },
+  message: { type: "hello", protocol: 3, snapshot: snap },
 });
 const event = (message: Extract<Action, { type: "message" }>["message"]): Action => ({
   type: "message",
@@ -146,6 +146,20 @@ describe("events", () => {
     const loaded = run(state, { type: "turns.loaded", turns: [turn({ id: "old", at: 1 })] });
     expect(loaded.turns.map((t) => t.id)).toEqual(["turn1", "old"]);
     expect(loaded.turnsLoaded).toBe(true);
+  });
+
+  it("agent.change is listed newest first, and an undo replaces it", () => {
+    const state = run(
+      ready(),
+      event({ type: "agent.change", change: change() }),
+      event({ type: "agent.change", change: change({ id: "c2" }) }),
+      { type: "changes.loaded", changes: [change(), change({ id: "old", at: 1 })] },
+    );
+    expect(state.changes.map((one) => one.id)).toEqual(["c1", "c2", "old"]);
+    const undone = change({ id: "c2", undoable: false, undoneAt: 9_000 });
+    const after = run(state, event({ type: "agent.change", change: undone }));
+    expect(after.changes).toHaveLength(3);
+    expect(after.changes).toContainEqual(undone);
   });
 });
 

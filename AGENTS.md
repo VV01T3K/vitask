@@ -30,6 +30,10 @@ visitor's anonymous workspace (user-create hook), and once owned, only that acco
 from an anonymous browser opens the account's workspace and leaves the anonymous one alone (no merge). Open the app at
 http://localhost:5173 in development: passkeys are bound to `BETTER_AUTH_URL`'s hostname, so 127.0.0.1 does not work.
 
+Users' own agents connect to `/mcp` (`apps/worker/src/mcp.ts`; tools in `tools.ts`, run by the workspace object; sign-in by
+Better Auth's `mcp` plugin, with the web app's `/connect` pages). A coach method that changes something must `note()` it
+in its transaction with the rows before and after, or the user cannot see and undo what an agent did.
+
 - D1 schema: `apps/worker/migrations/NNNN_*.sql`. After changing the auth options,
   `vpr --filter @vitask/worker db:schema` prints the full Better Auth schema to diff against;
   `test/migrations.test.ts` fails while the files and the options disagree. Alchemy applies the files; in the
@@ -71,7 +75,7 @@ vpr test
 
 - Integration test of the Worker (kills and restarts the server; the first form needs `vpr build` before it, the second
   Docker), and the browser end-to-end test (headless Playwright, screenshots to `apps/web/test-results/` or
-  `E2E_SCREENSHOTS`; it signs up, out and in with a passkey on a CDP virtual authenticator). None needs a key; with
+  `E2E_SCREENSHOTS`; it signs up, out and in with a passkey on a CDP virtual authenticator, and connects a real MCP client). None needs a key; with
   `GROQ_API_KEY` set the browser test uses the real model:
 
 ```bash

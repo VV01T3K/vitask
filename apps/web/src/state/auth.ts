@@ -1,11 +1,17 @@
+import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { passkeyClient } from "@better-auth/passkey/client";
 import { createAuthClient } from "better-auth/react";
 
-/** Better Auth on the Worker (`/api/auth`): passkeys. The session lives in httpOnly cookies. */
+/**
+ * Better Auth on the Worker (`/api/auth`): passkeys, and letting agents in. The session lives in httpOnly cookies.
+ *
+ * On the pages under `/connect` the agent's request is in the address; the plugin sends it along with a sign-in or an
+ * answer, and the client then goes where the server says.
+ */
 export const authClient = createAuthClient({
   baseURL: window.location.origin,
   basePath: "/api/auth",
-  plugins: [passkeyClient()],
+  plugins: [passkeyClient(), oauthProviderClient()],
 });
 
 /**

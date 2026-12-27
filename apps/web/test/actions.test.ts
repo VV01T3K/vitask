@@ -5,7 +5,7 @@ import { RequestFailed, type http } from "../src/state/api.ts";
 import { createStore } from "../src/state/store.ts";
 import type { UiError } from "../src/state/types.ts";
 import { viewTasks } from "../src/state/view.ts";
-import { snapshot, task } from "./fixtures.ts";
+import { change, snapshot, task } from "./fixtures.ts";
 
 function setup(respond: (method: string, path: string, body: unknown) => unknown) {
   const store = createStore();
@@ -77,5 +77,19 @@ describe("actions", () => {
     );
     await actions.deleteTask("t1");
     expect(viewTasks(store.getState()).map((t) => t.id)).toEqual(["t1"]);
+  });
+
+  it("keeps an undone change, and reports a refused undo", async () => {
+    const undone = change({ undoable: false, undoneAt: 6_000 });
+    const { store, actions, notified } = setup((_method, path) =>
+      path === "/api/changes/c1/undo"
+        ? undone
+        : new RequestFailed({ code: "conflict", message: "It was changed again since." }),
+    );
+    store.dispatch({ type: "changes.loaded", changes: [change(), change({ id: "c2", at: 1 })] });
+    await actions.undoChange("c1");
+    await actions.undoChange("c2");
+    expect(store.getState().changes).toEqual([undone, change({ id: "c2", at: 1 })]);
+    expect(notified).toMatchObject([{ code: "conflict" }]);
   });
 });

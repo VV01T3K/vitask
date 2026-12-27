@@ -15,10 +15,13 @@ model, the WebSocket protocol, identity, and the decisions behind them.
 
 ## Request flow
 
-1. The browser loads the SPA from static assets (single-page-application fallback). Only `/api/*` runs the Worker.
+1. The browser loads the SPA from static assets (single-page-application fallback). Only `/api/*`, `/mcp`
+   and `/.well-known/*` run the Worker.
 2. `GET /api/health` answers without auth. Every other `/api/*` request gets the per-isolate Better Auth instance and
    the checked settings (`openApp` in `src/index.ts`); a missing setting is answered with a 500 that names it.
-3. `/api/auth/*` goes to Better Auth's handler (passkey registration and sign-in, session, sign-out).
+3. `/api/auth/*` goes to Better Auth's handler (passkey registration and sign-in, session, sign-out, and the sign-in for
+   agents), and so does `/.well-known/*`, where agents' apps look up how to sign in. `/mcp` and `/api/agents` are
+   described under [The user's own agents](#the-users-own-agents).
 4. For everything else, `handleApi`:
    - refuses a state-changing request or a WebSocket upgrade whose `Origin` is not the app's (`BETTER_AUTH_URL`), the
      request's own or listed in `ALLOWED_ORIGINS` (`originAllowed` in `src/http.ts`);
@@ -65,6 +68,37 @@ Tests run the coach on Effect's `TestClock`, so hours of timers pass in millisec
 server while a text is being written, while a timer falls due and before one does, and checks that each result arrives
 once, from the alarm alone.
 
+## The user's own agents
+
+Claude, ChatGPT, Cursor or any other MCP client can work in a user's workspace. The user gives it the address
+`<BETTER_AUTH_URL>/mcp`; everything else happens in the browser.
+
+**Signing in.** vitask is an OAuth 2.1 provider (Better Auth's `mcp` plugin, `src/auth.ts`) with one scope, `workspace`.
+
+1. `/mcp` answers 401 and names the metadata under `/.well-known/`, which leads the app to the sign-in.
+2. The app says who it is: with a document at an https address of its own (Client ID Metadata Documents; Claude,
+   ChatGPT and VS Code do this), or by registering (Cursor). The document's address is a stranger's choice, so where it is
+   fetched from matters: Cloudflare and workerd in the container refuse private addresses on the connection itself.
+3. The browser opens `/connect/sign-in` (skipped with a session) and then `/connect`, where the user allows the agent.
+   The name shown is the app's own claim, so the page also says where the access goes. Agents need an account: an
+   anonymous visitor can make one on the way and keeps their workspace.
+4. The app gets a token for an hour, meant for `/mcp` only, and one to renew it.
+
+**Every request** to `/mcp` (`src/mcp.ts`) checks the token and then that the user's consent is still there
+(`src/agents.ts`), so disconnecting an agent works at once although its token is still valid. The MCP protocol runs in
+the Worker; a tool call goes on to the `WorkspaceObject` by RPC (`runTool`). Nothing is kept between requests.
+
+**Tools** (`src/tools.ts`): `get_workspace`, `add_tasks`, `update_task`, `delete_task`, `add_timer`, `update_timer`,
+`delete_timer`, `start_session`, `end_session`. They call the same coach as the HTTP API, with the same limits.
+
+**The change log.** Changes apply at once, without an approval step; instead, the user sees each one and can undo it. The
+tools run with the coach's `Agent` reference set to the agent's name. Whenever it is set, the coach logs what a change
+did to each row, before and after, in the transaction of the change (`note` in `coach.ts`, table `changes`, the last 200).
+
+`undoChange` puts the rows back. It compares only the fields the agent changed: what the user did next to them stays, and
+if any of them was changed again since, the undo is refused as a whole (`conflict`). Starting or ending a session is
+logged but cannot be undone.
+
 ## WorkspaceObject
 
 A thin shell around the coach (`apps/worker/src/workspace-object.ts`). The constructor builds one `ManagedRuntime` with
@@ -85,20 +119,22 @@ schemas. Migrations: `packages/coach/src/migrations.ts`.
 | `nudges`     | One row per timer fire                                                                 |
 | `hypes`      | One celebration per completed task                                                     |
 | `turns`      | One row per model request: trigger, model, tokens, cost, latency, outcome              |
+| `changes`    | What the user's own agents changed, with the rows before and after, for the undo       |
 | `migrations` | Applied migrations                                                                     |
 
 D1 (`apps/worker/migrations/`) holds only Better Auth's `user` (with `workspaceId`), `session`, `account`,
-`verification`, `passkey` and `rateLimit` tables. Alchemy applies its migrations, on Cloudflare and in development.
+`verification`, `passkey` and `rateLimit` tables, and those of the sign-in for agents: `jwks`, `oauthClient`,
+`oauthConsent`, the tokens and their companions. Alchemy applies its migrations, on Cloudflare and in development.
 workerd alone has no way to, so in the self-hosting container the Worker does it before its first request
 (`src/d1-migrations.ts`, `D1_MIGRATIONS=apply`).
 
 ## WebSocket protocol
 
-Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=2`; the server refuses other versions.
+Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server refuses other versions.
 
 - On connect the server sends `hello` with a full `Snapshot`. After that, one event per change: `task.upserted`,
   `task.deleted`, `timer.upserted`, `timer.deleted`, `session.updated`, `nudge`, `hype`, `turn.logged`,
-  `budget.updated`.
+  `budget.updated`, `agent.change` (also when one is undone).
 - Client messages: `ping` (answered with `pong`, without waking a hibernating object) and `resync` (answered with a new
   `hello`). Anything else gets an `error`.
 - No replay. A client that reconnects asks for `resync` and replaces its copy. The client
@@ -158,6 +194,12 @@ Environment variables, read and checked in `apps/worker/src/env.ts`. An empty on
 - **Effect.** The contract, the HTTP API, SQL, settings and tests come from one library, and the coach's needs are in
   its types, so tests and evals swap the host instead of mocking it. Better Auth and the identity rules stay ordinary
   promise code. The cost is a larger web bundle than with zod (about 20 kB gzipped).
+- **The official MCP SDK, not Effect's `McpServer`.** There are two generations of the protocol in use, with sessions
+  (2025) and without (2026-07-28). Effect's server keeps the sessions of older clients in memory, which a Durable Object
+  loses whenever it sleeps, and its stateless mode serves only the new clients. The SDK serves both without keeping
+  anything.
+- **Undo instead of approval.** An agent's app usually asks its user before it uses a tool, so a second question here
+  would mostly be clicked away. An undo costs nothing until it is needed.
 - **No chat.** v2 had a coach chat with tools, approval cards, memory and focus plans. It was removed because it had
   grown bigger than the app around it.
 - **WebSockets instead of Durable Streams.** v1 used Durable Streams for session events. In v2 the state already

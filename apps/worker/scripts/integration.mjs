@@ -63,7 +63,7 @@ class Client {
     return (await this.snapshot()).timers.find((timer) => timer.id === id);
   }
   socket() {
-    const ws = new WebSocket(`${base.replace("http", "ws")}/api/ws?protocol=2`, {
+    const ws = new WebSocket(`${base.replace("http", "ws")}/api/ws?protocol=3`, {
       headers: { Cookie: this.cookie, Origin: base },
     });
     const messages = [];
@@ -107,7 +107,7 @@ try {
   const carol = new Client();
 
   await check("the web app is served, also at its own routes", async () => {
-    for (const path of ["/", "/dashboard"]) {
+    for (const path of ["/", "/dashboard", "/connect", "/connect/sign-in"]) {
       const response = await fetch(base + path, { headers: { "Sec-Fetch-Mode": "navigate" } });
       const html = await response.text();
       assert(
@@ -141,6 +141,41 @@ try {
       { Origin: "https://evil.example" },
     );
     assert(foreign.status === 403, `foreign origin: ${JSON.stringify(foreign)}`);
+  });
+
+  await check("an agent's app finds its way to the sign-in page", async () => {
+    const refused = await fetch(`${base}/mcp`, { method: "POST", body: "{}" });
+    const metadata = /resource_metadata="([^"]+)"/.exec(refused.headers.get("WWW-Authenticate"));
+    assert(refused.status === 401 && metadata, `${refused.status} ${await refused.text()}`);
+    const resource = await (await fetch(metadata[1])).json();
+    assert(resource.resource === `${base}/mcp`, JSON.stringify(resource));
+    const discovery = `${base}/.well-known/oauth-authorization-server${new URL(resource.authorization_servers[0]).pathname.replace(/\/$/, "")}`;
+    const server = await (await fetch(discovery)).json();
+    const redirect = "http://127.0.0.1:4111/callback";
+    const registered = await fetch(server.registration_endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "An agent",
+        redirect_uris: [redirect],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+    const { client_id } = await registered.json();
+    const authorize = new URL(server.authorization_endpoint);
+    authorize.search = new URLSearchParams({
+      response_type: "code",
+      client_id,
+      redirect_uri: redirect,
+      scope: "workspace",
+      state: "state",
+      resource: resource.resource,
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      code_challenge_method: "S256",
+    }).toString();
+    // To a script it says where to go; a browser it sends there.
+    const { url } = await (await fetch(authorize)).json();
+    assert(new URL(url, base).pathname === "/connect/sign-in", `sent to ${url}`);
   });
 
   await check("foreign origins, bad input and unknown endpoints are refused", async () => {

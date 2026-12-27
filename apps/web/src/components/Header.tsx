@@ -22,7 +22,7 @@ export function Header({ children }: { children?: ReactNode }) {
   return (
     <header className="border-vitask-border bg-vitask-bg flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6 sm:py-3.5">
       <Logo />
-      <div className="flex items-center gap-3 sm:gap-4">
+      <div className="flex items-center gap-2 sm:gap-4">
         {children}
         <ThemeToggle />
       </div>

@@ -1,4 +1,12 @@
-import type { CareTimer, Nudge, Session, Snapshot, Task, TurnLogEntry } from "@vitask/protocol";
+import type {
+  AgentChange,
+  CareTimer,
+  Nudge,
+  Session,
+  Snapshot,
+  Task,
+  TurnLogEntry,
+} from "@vitask/protocol";
 
 export function task(overrides: Partial<Task> = {}): Task {
   return {
@@ -82,13 +90,27 @@ export function turn(overrides: Partial<TurnLogEntry> = {}): TurnLogEntry {
 
 export function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
-    protocol: 2,
+    protocol: 3,
     tasks: [task()],
     timers: [timer()],
     session: null,
     nudges: [],
     hypes: [],
     budget: { dailyTokenLimit: 200_000, tokensUsedToday: 0 },
+    ...overrides,
+  };
+}
+
+export function change(overrides: Partial<AgentChange> = {}): AgentChange {
+  return {
+    id: "c1",
+    at: 4_000,
+    agentName: "Claude",
+    action: "task.created",
+    title: "Pack",
+    fields: [],
+    undoable: true,
+    undoneAt: null,
     ...overrides,
   };
 }

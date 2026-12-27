@@ -1,5 +1,9 @@
 import {
+  AgentChange,
+  AgentChangesResponse,
   CareTimer,
+  type ConnectedAgent,
+  ConnectedAgentsResponse,
   CreateTaskBody,
   CreateTimerBody,
   invalidInput,
@@ -198,6 +202,43 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       try {
         const { data } = await http("GET", "/api/turns?limit=100", TurnLogResponse);
         dispatch({ type: "turns.loaded", turns: data.turns });
+        return null;
+      } catch (error) {
+        return toUiError(error);
+      }
+    },
+
+    async loadChanges(): Promise<UiError | null> {
+      try {
+        const { data } = await http("GET", "/api/changes?limit=100", AgentChangesResponse);
+        dispatch({ type: "changes.loaded", changes: data.changes });
+        return null;
+      } catch (error) {
+        return toUiError(error);
+      }
+    },
+
+    /** The tasks and timers it puts back arrive as live updates. */
+    async undoChange(id: string): Promise<void> {
+      try {
+        const { data } = await http("POST", `/api/changes/${id}/undo`, AgentChange);
+        dispatch({ type: "message", message: { type: "agent.change", change: data } });
+      } catch (error) {
+        notify(toUiError(error));
+      }
+    },
+
+    async connectedAgents(): Promise<readonly ConnectedAgent[] | UiError> {
+      try {
+        return (await http("GET", "/api/agents", ConnectedAgentsResponse)).data.agents;
+      } catch (error) {
+        return toUiError(error);
+      }
+    },
+
+    async disconnectAgent(id: string): Promise<UiError | null> {
+      try {
+        await http("DELETE", `/api/agents/${encodeURIComponent(id)}`, NoContent);
         return null;
       } catch (error) {
         return toUiError(error);
