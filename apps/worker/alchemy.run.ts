@@ -39,7 +39,7 @@ export default Alchemy.Stack(
       assets: {
         directory: "./public",
         notFoundHandling: "single-page-application",
-        runWorkerFirst: ["/api/*", "/mcp", "/.well-known/*"],
+        runWorkerFirst: ["/api/*", "/mcp", "/mcp/*", "/.well-known/*", "/auth.md", "/llms.txt"],
       },
       // An address on workers.dev belongs to Cloudflare; any other has to be a zone in the account.
       ...(url.protocol === "https:" && !url.hostname.endsWith(".workers.dev")

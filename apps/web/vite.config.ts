@@ -16,6 +16,8 @@ export default defineConfig({
       "/api": { target: api, ws: true },
       "/mcp": api,
       "/.well-known": api,
+      "/auth.md": api,
+      "/llms.txt": api,
     },
   },
   // The Worker serves this directory as its static assets (apps/worker/alchemy.run.ts).

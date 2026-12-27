@@ -178,6 +178,18 @@ try {
     assert(new URL(url, base).pathname === "/connect/sign-in", `sent to ${url}`);
   });
 
+  await check("the files for agents name this server", async () => {
+    for (const path of [
+      "/auth.md",
+      "/llms.txt",
+      "/mcp/server-card",
+      "/.well-known/ai-catalog.json",
+    ]) {
+      const text = await (await fetch(base + path)).text();
+      assert(text.includes(`${base}/mcp`), `${path}: ${text.slice(0, 200)}`);
+    }
+  });
+
   await check("foreign origins, bad input and unknown endpoints are refused", async () => {
     const refused = async (status, code, ...request) => {
       const answer = await alice.request(...request);
