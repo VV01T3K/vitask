@@ -58,6 +58,19 @@ const Timers = HttpApiBuilder.group(
   }),
 );
 
+const Changes = HttpApiBuilder.group(
+  WorkspaceApi,
+  "changes",
+  Effect.fnUntraced(function* (handlers) {
+    const coach = yield* Coach;
+    return handlers.handleAll({
+      list: ({ query }) =>
+        Effect.map(coach.changes(query.limit ?? 100), (changes) => ({ changes })),
+      undo: ({ params }) => coach.undoChange(params.id),
+    });
+  }),
+);
+
 const InvalidRequestsLive = HttpApiMiddleware.layerSchemaErrorTransform(InvalidRequests, (error) =>
   error.kind === "Params" || error.kind === "Query" || error.kind === "Payload"
     ? Effect.fail({ error: invalidInput(error.cause) })
@@ -95,7 +108,7 @@ export const layerApi = Layer.mergeAll(
   NoSuchEndpoint,
   Guard,
 ).pipe(
-  Layer.provide([Workspace, Tasks, Timers]),
+  Layer.provide([Workspace, Tasks, Timers, Changes]),
   Layer.provide(InvalidRequestsLive),
   Layer.provide(HttpServer.layerServices),
 );

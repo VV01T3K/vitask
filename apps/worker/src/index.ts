@@ -1,16 +1,22 @@
-import { PROTOCOL_VERSION, WS_PATH } from "@vitask/protocol";
+import { type ConnectedAgentsResponse, PROTOCOL_VERSION, WS_PATH } from "@vitask/protocol";
 import * as Effect from "effect/Effect";
 
+import { disconnectAgent, listAgents } from "./agents.ts";
 import { accountsFor, createAuth, type Auth, type AuthSettings } from "./auth.ts";
 import { applyMigrations } from "./d1-migrations.ts";
 import { authSettings, coaching, type Env } from "./env.ts";
 import { apiError, originAllowed } from "./http.ts";
 import { resolveIdentity } from "./identity.ts";
+import { handleMcp } from "./mcp.ts";
 
 export { WorkspaceObject } from "./workspace-object.ts";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const AUTH_PATH = "/api/auth";
+const AGENTS_PATH = "/api/agents";
+const MCP_PATH = "/mcp";
+/** Where agents' apps look up how to sign in. */
+const DISCOVERY_PATH = "/.well-known/";
 
 type App = { readonly auth: Auth; readonly settings: AuthSettings };
 
@@ -35,11 +41,33 @@ const openApp = Effect.fnUntraced(function* (env: Env) {
   return app;
 });
 
+/** The agents the signed-in user has connected: `GET /api/agents`, `DELETE /api/agents/:id`. */
+const handleAgents = Effect.fnUntraced(function* (request: Request, auth: Auth, path: string) {
+  const session = yield* Effect.promise(() =>
+    auth.api.getSession({ headers: request.headers, query: { disableRefresh: true } }),
+  );
+  if (!session) return apiError("unauthorized", "Sign in to connect agents");
+  const id = path.slice(AGENTS_PATH.length + 1);
+  if (request.method === "GET" && id === "")
+    return Response.json({
+      agents: yield* Effect.promise(() => listAgents(auth, session.user.id)),
+    } satisfies typeof ConnectedAgentsResponse.Type);
+  if (request.method === "DELETE" && id !== "")
+    return (yield* Effect.promise(() => disconnectAgent(auth, session.user.id, id)))
+      ? new Response(null, { status: 204 })
+      : apiError("not_found", "No such agent");
+  return apiError("not_found", "No such endpoint");
+});
+
 /** Sends the request to the workspace object of whoever is asking. */
 const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
   const { auth, settings } = yield* openApp(env);
   const { pathname } = new URL(request.url);
-  if (pathname === AUTH_PATH || pathname.startsWith(`${AUTH_PATH}/`))
+  if (
+    pathname === AUTH_PATH ||
+    pathname.startsWith(`${AUTH_PATH}/`) ||
+    pathname.startsWith(DISCOVERY_PATH)
+  )
     return yield* Effect.promise(() => auth.handler(request));
 
   const upgrade =
@@ -47,6 +75,10 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
   const changes = upgrade || !SAFE_METHODS.has(request.method);
   if (changes && !originAllowed(request, [settings.appUrl, ...settings.extraOrigins]))
     return apiError("forbidden_origin", "Cross-origin requests are not allowed");
+  if (pathname === MCP_PATH)
+    return yield* Effect.promise(() => handleMcp(request, auth, settings.appUrl, env.WORKSPACE));
+  if (pathname === AGENTS_PATH || pathname.startsWith(`${AGENTS_PATH}/`))
+    return yield* handleAgents(request, auth, pathname);
   if (pathname === WS_PATH && !upgrade)
     return apiError("bad_request", "Expected a WebSocket upgrade");
 
@@ -84,7 +116,12 @@ export default {
   fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") return Response.json({ ok: true, protocol: PROTOCOL_VERSION });
-    if (pathname === "/api" || pathname.startsWith("/api/"))
+    if (
+      pathname === "/api" ||
+      pathname.startsWith("/api/") ||
+      pathname === MCP_PATH ||
+      pathname.startsWith(DISCOVERY_PATH)
+    )
       return Effect.runPromise(answer(request, env));
     return env.ASSETS.fetch(request);
   },

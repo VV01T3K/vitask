@@ -1,11 +1,12 @@
-import { Activity, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Activity, Bot, Loader2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { describeError } from "../lib/errors.ts";
 import { connect, useAppState, useClient } from "../state/client.tsx";
 import type { State, UiError } from "../state/types.ts";
 import { AccountMenu } from "./AccountMenu.tsx";
 import { ActivityDrawer } from "./ActivityDrawer.tsx";
+import { AgentsDrawer } from "./AgentsDrawer.tsx";
 import { ConnectionBadge } from "./ConnectionBadge.tsx";
 import { Header } from "./Header.tsx";
 import { Notifications } from "./Notifications.tsx";
@@ -21,7 +22,7 @@ export function Dashboard() {
   const ready = useAppState(selectReady);
   const [bootError, setBootError] = useState<UiError | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [activityOpen, setActivityOpen] = useState(false);
+  const [open, setOpen] = useState<"agents" | "activity" | null>(null);
 
   // The HTTP snapshot sets the workspace cookie; only then can the WebSocket connect.
   useEffect(() => {
@@ -42,15 +43,20 @@ export function Dashboard() {
     <div className="flex min-h-full flex-col">
       <Header>
         {ready ? <ConnectionBadge /> : null}
-        <button
-          aria-label="Agent activity"
-          className="border-vitask-border bg-vitask-surface text-vitask-text-secondary hover:border-vitask-border-bright hover:bg-vitask-elevated hover:text-vitask-text-primary inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px]"
-          onClick={() => setActivityOpen(true)}
-          type="button"
+        <HeaderButton
+          icon={<Bot aria-hidden="true" size={14} />}
+          label="Your agents"
+          onClick={() => setOpen("agents")}
         >
-          <Activity aria-hidden="true" size={14} />
-          <span className="hidden sm:inline">Activity</span>
-        </button>
+          Agents
+        </HeaderButton>
+        <HeaderButton
+          icon={<Activity aria-hidden="true" size={14} />}
+          label="AI activity"
+          onClick={() => setOpen("activity")}
+        >
+          Activity
+        </HeaderButton>
         <AccountMenu />
       </Header>
       <div className="vitask-surface font-vitask-body text-vitask-text-primary flex-1">
@@ -88,7 +94,33 @@ export function Dashboard() {
         )}
       </div>
       {ready ? <Notifications /> : null}
-      {activityOpen ? <ActivityDrawer onClose={() => setActivityOpen(false)} /> : null}
+      {open === "activity" ? <ActivityDrawer onClose={() => setOpen(null)} /> : null}
+      {open === "agents" ? <AgentsDrawer onClose={() => setOpen(null)} /> : null}
     </div>
+  );
+}
+
+/** On a phone only the icon shows. */
+function HeaderButton({
+  icon,
+  label,
+  onClick,
+  children,
+}: {
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      aria-label={label}
+      className="border-vitask-border bg-vitask-surface text-vitask-text-secondary hover:border-vitask-border-bright hover:bg-vitask-elevated hover:text-vitask-text-primary inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px]"
+      onClick={onClick}
+      type="button"
+    >
+      {icon}
+      <span className="hidden sm:inline">{children}</span>
+    </button>
   );
 }

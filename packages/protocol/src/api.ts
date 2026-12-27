@@ -6,8 +6,10 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as Schema from "effect/Schema";
 
 import {
+  AgentChange,
   BudgetStatus,
   CareTimer,
+  ConnectedAgent,
   EstimateMinutes,
   HexColor,
   Hype,
@@ -28,7 +30,7 @@ import {
 import { failure } from "./errors.ts";
 
 /** Bumped on any breaking change to the HTTP API or the WebSocket messages. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Bodies are closed: a field this contract does not know is an error, on both sides. */
 export const STRICT = { onExcessProperty: "error" } as const;
@@ -94,9 +96,14 @@ export type Snapshot = typeof Snapshot.Type;
 
 export const TurnLogResponse = Schema.Struct({ turns: Schema.Array(TurnLogEntry) });
 
+export const AgentChangesResponse = Schema.Struct({ changes: Schema.Array(AgentChange) });
+/** `GET /api/agents`: the Worker answers it from the accounts database, not the workspace. */
+export const ConnectedAgentsResponse = Schema.Struct({ agents: Schema.Array(ConnectedAgent) });
+
 const BadRequest = failure("bad_request", 400);
 const NotFound = failure("not_found", 404);
 const LimitReached = failure("limit_reached", 409);
+const Conflict = failure("conflict", 409);
 const NoActiveSession = failure("no_active_session", 409);
 
 /** Turns a request that does not match the contract into a `bad_request` that names the fields. */
@@ -105,23 +112,21 @@ export class InvalidRequests extends HttpApiMiddleware.Service<InvalidRequests>(
   { error: BadRequest },
 ) {}
 
+const limit = {
+  limit: optional(
+    Schema.FiniteFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 500 })),
+  ),
+};
 const params = { id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/)) };
 const created = HttpApiSchema.status(201);
 
-/** Everything a user can do in their workspace. Health and sign-in are the Worker's own and not listed here. */
+/** Everything a user can do in their workspace. Health, sign-in and connected agents are the Worker's own. */
 export const WorkspaceApi = HttpApi.make("vitask")
   .add(
     HttpApiGroup.make("workspace", { topLevel: true }).add(
       HttpApiEndpoint.get("snapshot", "/snapshot", { success: Snapshot }),
       HttpApiEndpoint.get("turns", "/turns", {
-        query: {
-          limit: optional(
-            Schema.FiniteFromString.check(
-              Schema.isInt(),
-              Schema.isBetween({ minimum: 1, maximum: 500 }),
-            ),
-          ),
-        },
+        query: limit,
         success: TurnLogResponse,
       }),
       HttpApiEndpoint.post("startSession", "/session/start", { success: Session }),
@@ -175,6 +180,16 @@ export const WorkspaceApi = HttpApi.make("vitask")
         }),
       )
       .prefix("/timers"),
+    HttpApiGroup.make("changes")
+      .add(
+        HttpApiEndpoint.get("list", "/", { query: limit, success: AgentChangesResponse }),
+        HttpApiEndpoint.post("undo", "/:id/undo", {
+          params,
+          success: AgentChange,
+          error: [NotFound, Conflict],
+        }),
+      )
+      .prefix("/changes"),
   )
   .middleware(InvalidRequests)
   .prefix("/api")

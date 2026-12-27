@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { StoredChange } from "./changes.ts";
 import { migrate } from "./migrations.ts";
 
 /** Columns are named after the contract's fields, so a row is the object, except that SQLite has no booleans. */
@@ -21,6 +22,16 @@ const TimerRow = Schema.Struct({
   enabled: Schema.BooleanFromBit,
   isDefault: Schema.BooleanFromBit,
 });
+
+/** The images are JSON columns. */
+const ChangeRow = Schema.Struct({
+  ...StoredChange.fields,
+  tasks: Schema.fromJsonString(StoredChange.fields.tasks),
+  timers: Schema.fromJsonString(StoredChange.fields.timers),
+});
+const encodeChange = Schema.encodeSync(ChangeRow);
+/** The log is for looking back and undoing, so it does not grow forever. */
+const CHANGES_KEPT = 200;
 
 type Row = Record<string, unknown>;
 const toRow = (value: object): Row =>
@@ -77,12 +88,9 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
       insertTask: (task: Task) => insert("tasks", task),
       updateTask: (id: string, changes: Changes<Task>) =>
         first(Task, sql`UPDATE tasks SET ${set(changes)} WHERE id = ${id} RETURNING *`),
-      /** Deletes the task and its steps; returns the ids removed. */
+      /** Deletes the task and its steps; returns what it removed. */
       deleteTask: (id: string) =>
-        rows(
-          Schema.Struct({ id: Schema.String }),
-          sql`DELETE FROM tasks WHERE id = ${id} OR parentId = ${id} RETURNING id`,
-        ).pipe(Effect.map((removed) => removed.map((task) => task.id))),
+        rows(Task, sql`DELETE FROM tasks WHERE id = ${id} OR parentId = ${id} RETURNING *`),
 
       timers: rows(TimerRow, sql`SELECT * FROM timers ORDER BY createdAt, id`),
       timer: (id: string) => first(TimerRow, sql`SELECT * FROM timers WHERE id = ${id}`),
@@ -138,6 +146,17 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
           UNION ALL SELECT maxEndsAt FROM sessions WHERE status = 'active'
           UNION ALL SELECT nextFireAt FROM timers)`,
       ).pipe(Effect.map((row) => row?.at ?? null)),
+
+      changes: (limit: number) =>
+        rows(ChangeRow, sql`SELECT * FROM changes ORDER BY rowid DESC LIMIT ${limit}`),
+      change: (id: string) => first(ChangeRow, sql`SELECT * FROM changes WHERE id = ${id}`),
+      insertChange: (change: StoredChange) =>
+        Effect.andThen(
+          insert("changes", encodeChange(change)),
+          sql`DELETE FROM changes WHERE rowid <= (SELECT MAX(rowid) FROM changes) - ${CHANGES_KEPT}`,
+        ).pipe(Effect.orDie, Effect.asVoid),
+      markUndone: (id: string, undoneAt: number) =>
+        first(ChangeRow, sql`UPDATE changes SET ${set({ undoneAt })} WHERE id = ${id} RETURNING *`),
 
       insertTurn: (turn: TurnLogEntry) => insert("turns", turn),
       turns: (limit: number) =>

@@ -10,6 +10,7 @@ export const ErrorCode = Schema.Literals([
   "not_found",
   "no_active_session",
   "limit_reached",
+  "conflict",
   "internal",
 ]);
 export type ErrorCode = typeof ErrorCode.Type;

@@ -1,5 +1,5 @@
 import * as SqliteClient from "@effect/sql-sqlite-do/SqliteClient";
-import { Alarm, Coach, Events, layerModel, Settings } from "@vitask/coach";
+import { Agent, Alarm, Coach, Events, layerModel, Settings } from "@vitask/coach";
 import {
   ClientMessage,
   invalidInput,
@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import { layerApi } from "./api.ts";
 import { coaching, type Env } from "./env.ts";
 import { apiError } from "./http.ts";
+import { type ToolName, TOOLS } from "./tools.ts";
 
 const decodeMessage = Schema.decodeUnknownResult(Schema.fromJsonString(ClientMessage), STRICT);
 const text = (message: ServerMessage) => JSON.stringify(message);
@@ -72,6 +73,18 @@ export class WorkspaceObject extends DurableObject<Env> {
     return request.headers.get("Upgrade")?.toLowerCase() === "websocket"
       ? this.#acceptSocket(request)
       : this.#api(request);
+  }
+
+  /** Runs a tool for one of the user's agents. `input` has been checked against the tool's schema (mcp.ts). */
+  runTool(agentName: string, tool: ToolName, input: unknown) {
+    const run = TOOLS[tool].run as (input: unknown) => ReturnType<(typeof TOOLS)[ToolName]["run"]>;
+    return this.#runtime.runPromise(
+      run(input).pipe(
+        Effect.map((answer) => ({ ok: true, answer: JSON.stringify(answer) })),
+        Effect.catch(({ error }) => Effect.succeed({ ok: false, answer: error.message })),
+        Effect.provideService(Agent, { name: agentName }),
+      ),
+    );
   }
 
   // -------------------------------------------------------------------------------------------------------------

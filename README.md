@@ -14,10 +14,15 @@ The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
   fires, the coach writes a short break nudge from the timer's purpose and your progress. Close the tab and the
   timers keep running; come back and the nudges are there.
 - **Hype.** Completing a task gets a one-line celebration.
+- **Bring your own agent.** Connect Claude, ChatGPT, Cursor or any other MCP client: give it the address, sign in with
+  your passkey, allow it. It can then manage your tasks, timers and sessions. You see each change as it happens and can
+  undo it, and disconnect the agent at any time.
 - **Wrap-up.** Ending a session writes a debrief from what actually happened: tasks done, breaks taken, focus time.
 - **Activity.** Every model request the coach made, with its tokens, cost and latency.
 
-![agent activity drawer with the turn log](docs/screenshots/activity-drawer.png)
+![the agents drawer: a connected agent and what it did, with undo](docs/screenshots/agents.png)
+
+![AI activity drawer with the turn log](docs/screenshots/activity-drawer.png)
 
 You can use it without an account. A passkey account keeps your workspace across devices; signing up keeps what you
 did anonymously.
@@ -41,11 +46,12 @@ did anonymously.
 ```mermaid
 flowchart LR
   B["Browser<br/>React SPA"] -- "HTTPS /api/*<br/>WebSocket /api/ws" --> W["Worker<br/>(stateless)"]
+  M["The user's own agent<br/>(Claude, ChatGPT, Cursor...)"] -- "MCP /mcp" --> W
   W -- "accounts, sessions,<br/>passkeys" --> D1[("D1")]
   W -- "one object per workspace" --> O
   subgraph O["WorkspaceObject (one per user)"]
     R["Coach<br/>(Effect services)"]
-    S[("SQLite<br/>tasks, timers, sessions,<br/>nudges, hypes, turns")]
+    S[("SQLite<br/>tasks, timers, sessions,<br/>nudges, hypes, turns,<br/>changes")]
     A(["Alarm"])
     R --- S
     A -- "wakes" --> R
@@ -82,6 +88,8 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
   has no tools: the worst a hijacked prompt can do is a strange message in your own workspace.
 - **Same-origin checks.** State-changing requests and WebSocket upgrades must carry the app's own `Origin` (or
   `ALLOWED_ORIGINS`). The anonymous workspace cookie is `HttpOnly`, `SameSite=Lax` and HMAC-signed.
+- **Agents.** They sign in over OAuth 2.1 and only reach the workspace of the user who allowed them. Each request checks
+  that the user has not disconnected them since. What they change is logged and can be undone.
 - **Passkeys only.** No passwords, no email. Accounts are Better Auth users in D1 with a passkey; each account owns
   exactly one workspace, and once owned, only that account's session reaches it.
 
@@ -95,6 +103,7 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 | Coach    | Effect services on a Durable Object alarm; TanStack AI for the model          |
 | Model    | Groq `openai/gpt-oss-120b`                                                    |
 | Accounts | Better Auth 1.7 with the passkey plugin, D1                                   |
+| Agents   | MCP TypeScript SDK 2; Better Auth as the OAuth 2.1 provider                   |
 | Contract | `packages/protocol`: Effect Schema for the domain, HTTP API and WebSocket     |
 | Web      | React 19, Vite, Tailwind CSS 4, no router or data library (one reducer store) |
 | Tooling  | pnpm workspaces, vite-plus (`vp`, `vpr` = `vp run`) for format, lint, test    |
@@ -112,7 +121,13 @@ vpr dev
 ```
 
 Open http://localhost:5173 (not 127.0.0.1: passkeys are bound to the `localhost` hostname). `vpr dev` starts the
-Worker with Alchemy at :8790 and the Vite dev server at :5173, which proxies `/api` and the WebSocket.
+Worker with Alchemy at :8790 and the Vite dev server at :5173, which proxies `/api`, `/mcp` and the WebSocket.
+
+An agent on the same computer can connect to it too, for example Claude Code:
+
+```bash
+claude mcp add --transport http vitask http://localhost:5173/mcp    # then /mcp in Claude Code to sign in
+```
 
 ## Tests and CI
 
@@ -123,7 +138,7 @@ vpr build                                   # web app into the Worker's assets
 vpr eval:faux                               # eval harness on a scripted model, no key
 vpr --filter @vitask/worker test:integration            # the Worker on `alchemy dev`, killed and restarted
 vpr --filter @vitask/worker test:integration:container  # the same checks in the self-hosting container (Docker)
-vpr --filter @vitask/web test:e2e           # headless browser e2e, incl. passkey sign-up and sign-in
+vpr --filter @vitask/web test:e2e           # headless browser e2e, incl. passkeys and an agent
 vpr eval                                    # real eval suite, needs a Groq key
 ```
 
@@ -164,6 +179,8 @@ from celld and pi-durable to Effect on Cloudflare's own runtime.
 ## Known limitations
 
 - **Not deployed to Cloudflare yet.** The same stack is tested locally, on `alchemy dev` and in the container.
+- **Agents in the cloud need a public address.** ChatGPT or Claude on the web cannot reach a vitask on localhost; apps on
+  the same computer can.
 - **Beta tools.** Alchemy v2 is in beta, and workerd's D1 and static assets are behind its `--experimental` flag. Versions
   are pinned.
 - **Self-hosting is one machine.** The container keeps its data on a local volume; there is no failover.

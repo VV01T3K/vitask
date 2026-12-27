@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
 
-/** The Worker the dev server proxies `/api` and the WebSocket to (`vpr dev` starts it with Alchemy). */
+/** The Worker the dev server proxies `/api`, the WebSocket and the agents' `/mcp` to (`vpr dev` starts it with Alchemy). */
 const api = process.env.VITASK_API ?? "http://127.0.0.1:8790";
 
 export default defineConfig({
@@ -14,6 +14,8 @@ export default defineConfig({
       // Transparent: Host and Origin stay the dev server's, so to the Worker the browser is same-origin, as in
       // production, and passkeys and auth callbacks use http://localhost:5173 (the default BETTER_AUTH_URL).
       "/api": { target: api, ws: true },
+      "/mcp": api,
+      "/.well-known": api,
     },
   },
   // The Worker serves this directory as its static assets (apps/worker/alchemy.run.ts).

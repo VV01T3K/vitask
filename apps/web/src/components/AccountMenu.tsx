@@ -8,7 +8,7 @@ import { buttonClass, cx, ErrorText, useDialogFocus } from "./ui.tsx";
 type Busy = "create" | "sign-in" | "add" | "sign-out" | null;
 type AuthResult = { error: { message?: string; code?: string } | null };
 
-function MenuButton({
+export function MenuButton({
   icon,
   busy,
   children,
@@ -66,9 +66,13 @@ export function AccountMenu() {
         ) : (
           <CloudUpload aria-hidden="true" size={14} />
         )}
-        <span className={user ? "sr-only sm:not-sr-only" : undefined}>
-          {user ? "Account" : "Save workspace"}
-        </span>
+        {user ? (
+          <span className="sr-only sm:not-sr-only">Account</span>
+        ) : (
+          <span>
+            Save<span className="sr-only sm:not-sr-only"> workspace</span>
+          </span>
+        )}
       </button>
       {open ? (
         <AccountPanel

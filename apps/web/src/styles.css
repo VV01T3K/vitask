@@ -273,6 +273,7 @@
   }
 
   .vitask-hype-toast {
+    font-family: var(--font-vitask-body);
     width: min(22rem, calc(100vw - 2rem));
     border: 1px solid var(--color-vitask-border-bright);
     border-radius: 0.5rem;

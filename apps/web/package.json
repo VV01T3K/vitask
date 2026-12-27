@@ -11,6 +11,7 @@
     "fix": "vp check --fix"
   },
   "dependencies": {
+    "@better-auth/oauth-provider": "catalog:",
     "@better-auth/passkey": "catalog:",
     "@fontsource-variable/geist": "catalog:",
     "@fontsource-variable/geist-mono": "catalog:",
@@ -23,6 +24,7 @@
     "sonner": "2.0.8"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "catalog:",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
