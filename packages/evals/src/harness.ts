@@ -5,9 +5,9 @@ import {
   Events,
   layerInProcess,
   layerModel,
+  type Model,
   Settings,
   Store,
-  type Model,
 } from "@vitask/coach";
 import * as Cause from "effect/Cause";
 import * as Data from "effect/Data";

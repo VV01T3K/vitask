@@ -1,8 +1,7 @@
 ## Development
 
-Use Bun for everything, through the root scripts: `bun run <script>`. No Node: the root `bunfig.toml` makes the tools run on Bun
-too (vite-plus for format, lint, types, unit tests and the web build). Mind the `run`: plain `bun test` is Bun's own test
-runner, and the tests are Vitest's.
+Use Bun for everything, through the root scripts: `bun run <script>`. No Node, and Bun's own formatter, linter, type checker
+and test runner (`bun:test`); their settings are in the root `bunfig.toml`. Only the web build uses Vite.
 
 Never change staged state
 
@@ -44,7 +43,7 @@ in its transaction with the rows before and after, or the user cannot see and un
   `apps/worker/.env.production` (from `.env.example`). On one machine: `cp .env.example .env`, fill it in, `docker compose up -d --build`
   (workerd, Caddy; `compose.yaml`). Use your own project name (`-p`) and ports on this machine.
 
-- Check everything (format, lint, types; formatter and linter settings live in the root `vite.config.ts`):
+- Check everything (format, lint, types; settings live in the root `bunfig.toml`):
 
 ```bash
 bun run check
@@ -69,7 +68,7 @@ bun run build
 bun run dev
 ```
 
-- Unit tests:
+- Unit tests (one file: `bun test <path>`, from the root):
 
 ```bash
 bun run test

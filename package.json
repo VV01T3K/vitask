@@ -23,38 +23,31 @@
       "@tanstack/ai": "1.16.0",
       "@types/node": "^24",
       "better-auth": "1.7.31",
+      "bun-types": "1.5.0",
       "effect": "4.2.1",
-      "typescript": "^6",
-      "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
-      "vite-plus": "1.11.1"
+      "typescript": "^6"
     }
   },
   "type": "module",
   "scripts": {
-    "dev": "vpr --parallel --filter @vitask/worker --filter @vitask/web dev",
-    "build": "vpr -r build",
-    "check": "vpr -r check",
-    "fix": "vpr -r fix",
-    "test": "vpr -r test",
-    "test:integration": "vpr --filter @vitask/worker test:integration",
-    "test:integration:container": "vpr --filter @vitask/worker test:integration:container",
-    "test:e2e": "vpr --filter @vitask/web test:e2e",
-    "eval": "vpr --filter @vitask/evals eval",
-    "eval:faux": "vpr --filter @vitask/evals eval:faux",
-    "eval:matrix": "vpr --filter @vitask/evals eval:matrix",
-    "db:schema": "vpr --filter @vitask/worker db:schema",
-    "deploy": "vpr --filter @vitask/worker deploy"
+    "dev": "bun run --parallel --filter @vitask/worker --filter @vitask/web dev",
+    "build": "bun run --cwd apps/web build",
+    "check": "bun fmt --check && bun lint && bun check --no-script",
+    "fix": "bun fmt && bun lint --fix",
+    "test": "bun test --parallel --timeout 60000",
+    "test:integration": "bun run --cwd apps/worker test:integration",
+    "test:integration:container": "bun run --cwd apps/worker test:integration:container",
+    "test:e2e": "bun run --cwd apps/web test:e2e",
+    "eval": "bun run --cwd packages/evals eval",
+    "eval:faux": "bun run --cwd packages/evals eval:faux",
+    "eval:matrix": "bun run --cwd packages/evals eval:matrix",
+    "db:schema": "bun run --cwd apps/worker db:schema",
+    "deploy": "bun run --cwd apps/worker deploy"
   },
-  "devDependencies": {
-    "vite-plus": "catalog:"
-  },
-  "overrides": {
-    "vite": "catalog:"
-  },
+  "packageManager": "bun@1.5.0",
   "trustedDependencies": [
     "esbuild",
     "lightningcss",
     "workerd"
-  ],
-  "packageManager": "bun@1.5.0"
+  ]
 }

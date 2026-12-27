@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "bun:test";
 
 import { redactAccount } from "../src/index.ts";
 import { hypePrompt, userData } from "../src/prompts.ts";

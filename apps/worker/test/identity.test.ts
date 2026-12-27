@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "bun:test";
 
 import {
+  type Accounts,
   resolveIdentity,
   verifiedWorkspace,
   workspaceForNewAccount,
-  type Accounts,
 } from "../src/identity.ts";
 
 const SECRET = "secret";

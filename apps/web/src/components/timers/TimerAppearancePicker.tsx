@@ -1,7 +1,7 @@
 import {
+  type TimerAppearance,
   timerColorOptions,
   timerIconOptions,
-  type TimerAppearance,
 } from "../../lib/timerAppearance.ts";
 import { cx } from "../ui.tsx";
 
@@ -122,7 +122,7 @@ function ColorButton({ option, selected, disabled, onSelect }: ColorButtonProps)
       aria-pressed={selected}
       className={cx(
         "border-vitask-border hover:border-vitask-border-bright flex h-6 w-6 items-center justify-center rounded-full border transition",
-        selected && "border-vitask-accent ring-1 ring-vitask-accent/50",
+        selected && "border-vitask-accent ring-vitask-accent/50 ring-1",
       )}
       disabled={disabled}
       onClick={onSelect}

@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, GROQ_MODELS, groq } from "@vitask/coach";
+import { DEFAULT_SETTINGS, groq, GROQ_MODELS } from "@vitask/coach";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

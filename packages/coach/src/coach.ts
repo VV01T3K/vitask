@@ -1,13 +1,13 @@
 import {
-  LIMITS,
-  PROTOCOL_VERSION,
-  refuse,
   type AgentAction,
   type CareTimer,
   type CreateTaskBody,
   type CreateTimerBody,
   type Hype,
+  LIMITS,
   type Nudge,
+  PROTOCOL_VERSION,
+  refuse,
   type ServerEvent,
   type Session,
   type Snapshot,
@@ -699,7 +699,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     });
 
     /** Ends the session and waits for the debrief, but not longer than `patience`; it is written either way. */
-    const endSession = Effect.fn("Coach.endSession")(function* (patience = 25_000) {
+    const endSession = Effect.fn("Coach.endSession")(function* (patience: number = 25_000) {
       const session = yield* store.openSession;
       if (!session) return yield* refuse("no_active_session", "There is no active session.");
       yield* stopSession(session, "user");

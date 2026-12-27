@@ -10,11 +10,11 @@ import {
   Flame,
   HeartPulse,
   Hourglass,
+  type LucideIcon,
   MoonStar,
   Sun,
   Timer,
   Zap,
-  type LucideIcon,
 } from "lucide-react";
 
 export const timerIconOptions = [

@@ -1,7 +1,8 @@
+import { describe, expect, it } from "bun:test";
+
 import type { AgentChange, Snapshot } from "@vitask/protocol";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
-import { describe, expect, it } from "vite-plus/test";
 
 import { Agent, Coach, DEFAULT_SETTINGS } from "../src/index.ts";
 import { withCoach } from "./helpers.ts";

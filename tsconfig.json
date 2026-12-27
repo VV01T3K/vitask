@@ -1,9 +1,20 @@
 {
-  "compilerOptions": {
-    "noEmit": true,
-    "module": "nodenext",
-    "moduleResolution": "nodenext",
-    "allowImportingTsExtensions": true,
-    "esModuleInterop": true
-  }
+  "files": [],
+  "references": [
+    {
+      "path": "apps/web"
+    },
+    {
+      "path": "apps/worker"
+    },
+    {
+      "path": "packages/coach"
+    },
+    {
+      "path": "packages/evals"
+    },
+    {
+      "path": "packages/protocol"
+    }
+  ]
 }

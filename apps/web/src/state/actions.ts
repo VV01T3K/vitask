@@ -16,7 +16,7 @@ import {
 } from "@vitask/protocol";
 import * as Schema from "effect/Schema";
 
-import { toUiError, type http as httpFn } from "./api.ts";
+import { type http as httpFn, RequestFailed, toUiError } from "./api.ts";
 import type { Store } from "./store.ts";
 import type { Op, OpResult, UiError } from "./types.ts";
 
@@ -45,6 +45,8 @@ export type Actions = ReturnType<typeof createActions>;
 
 export function createActions({ store, http, now, newId, notify }: ActionDeps) {
   const { dispatch } = store;
+  /** The tasks on their way to the server, which cannot change them before it has them. */
+  const creating = new Map<string, Promise<UiError | null>>();
 
   /** Shows `op` at once, sends the request, then keeps the server's answer or rolls back. */
   async function optimistic<T>(
@@ -68,8 +70,13 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
   };
 
   function patchTask(taskId: string, patch: Partial<Task>, request: () => Promise<Task>) {
+    const send = async () => {
+      const failure = await creating.get(taskId);
+      if (failure) throw new RequestFailed(failure);
+      return request();
+    };
     return reportFailure(
-      optimistic({ id: newId(), kind: "task.patch", taskId, patch }, request, (task) => ({ task })),
+      optimistic({ id: newId(), kind: "task.patch", taskId, patch }, send, (task) => ({ task })),
     );
   }
 
@@ -109,11 +116,13 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
         updatedAt: at,
         completedAt: null,
       };
-      return optimistic(
+      const saved = optimistic(
         { id: newId(), kind: "task.create", task },
         async () => (await http("POST", "/api/tasks", Task, body)).data,
         (created) => ({ task: created }),
       );
+      creating.set(task.id, saved);
+      return saved.finally(() => creating.delete(task.id));
     },
 
     completeTask(taskId: string) {

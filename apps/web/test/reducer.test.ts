@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "bun:test";
 
 import { initialState, reduce } from "../src/state/reducer.ts";
 import type { Action, State } from "../src/state/types.ts";

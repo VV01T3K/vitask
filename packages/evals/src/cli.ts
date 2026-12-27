@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 
-import { GROQ_MODELS, groq, isGroqModel, type GroqModel } from "@vitask/coach";
+import { groq, GROQ_MODELS, type GroqModel, isGroqModel } from "@vitask/coach";
 
 import { DATASET } from "./dataset.ts";
 import { fauxCoach, fauxJudge } from "./faux.ts";

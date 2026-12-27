@@ -38,7 +38,7 @@ export function TimerCard({
   const firing = nudge !== undefined;
   const running = sessionActive && timer.enabled && timer.nextFireAt !== null;
   const remaining = running
-    ? Math.max(0, Math.ceil((timer.nextFireAt! - now) / 1000))
+    ? Math.max(0, Math.ceil((timer.nextFireAt - now) / 1000))
     : timer.intervalSeconds;
   const pct = running
     ? Math.round(((timer.intervalSeconds - remaining) / timer.intervalSeconds) * 100)

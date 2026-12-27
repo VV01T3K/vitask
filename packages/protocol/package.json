@@ -6,16 +6,11 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "scripts": {
-    "check": "vp check",
-    "fix": "vp check --fix",
-    "test": "vp test run"
-  },
   "dependencies": {
     "effect": "catalog:"
   },
   "devDependencies": {
-    "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "bun-types": "catalog:",
+    "typescript": "catalog:"
   }
 }

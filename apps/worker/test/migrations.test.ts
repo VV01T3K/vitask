@@ -1,10 +1,10 @@
+import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import { getMigrations } from "better-auth/db/migration";
-import { describe, expect, it } from "vite-plus/test";
 
 import { authOptions } from "../src/auth.ts";
 import { MIGRATIONS } from "../src/d1-migrations.ts";

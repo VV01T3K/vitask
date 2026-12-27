@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "bun:test";
 
 import { agentFile } from "../src/agent-files.ts";
 import { TOOLS } from "../src/tools.ts";

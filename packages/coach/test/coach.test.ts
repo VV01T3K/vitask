@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,6 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
-import { describe, expect, it } from "vite-plus/test";
 
 import { Coach, ModelError, Store } from "../src/index.ts";
 import { layerDeadAlarm, layerTest, Probe, run, START, withCoach } from "./helpers.ts";

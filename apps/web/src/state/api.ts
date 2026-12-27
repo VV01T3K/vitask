@@ -41,11 +41,11 @@ export async function http<T>(
   const dateHeader = response.headers.get("Date");
   const serverDate = dateHeader ? Date.parse(dateHeader) : null;
   const text = await response.text();
-  let json: unknown = undefined;
+  let json: unknown;
   try {
-    json = text === "" ? undefined : JSON.parse(text);
+    if (text !== "") json = JSON.parse(text);
   } catch {
-    json = undefined;
+    // Not JSON: it stays undefined, and decoding it below fails.
   }
   if (!response.ok) {
     const failure = decodeApiError(json);

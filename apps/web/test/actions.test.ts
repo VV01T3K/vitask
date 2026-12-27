@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "bun:test";
 
 import { createActions } from "../src/state/actions.ts";
-import { RequestFailed, type http } from "../src/state/api.ts";
+import { type http, RequestFailed } from "../src/state/api.ts";
 import { createStore } from "../src/state/store.ts";
 import type { UiError } from "../src/state/types.ts";
 import { viewTasks } from "../src/state/view.ts";
@@ -50,6 +50,27 @@ describe("actions", () => {
     answer(created);
     expect(await pending).toBeNull();
     expect(viewTasks(store.getState()).map((t) => t.id)).toEqual(["t1", id]);
+  });
+
+  it("completes a task that is still being saved, once the server has it", async () => {
+    const calls: string[] = [];
+    let answer: (value: unknown) => void = () => {};
+    const { store, actions, notified } = setup((method, path) => {
+      calls.push(`${method} ${path}`);
+      if (path === "/api/tasks") return new Promise((resolve) => (answer = resolve));
+      return task({ id: path.split("/")[3]!, title: "Draft", status: "done", updatedAt: 9_000 });
+    });
+    const adding = actions.addTask({ title: "Draft" });
+    const { id } = viewTasks(store.getState()).at(-1)!;
+    const completing = actions.completeTask(id);
+    expect(viewTasks(store.getState()).at(-1)).toMatchObject({ id, status: "done" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual(["POST /api/tasks"]);
+    answer(task({ id, title: "Draft" }));
+    await Promise.all([adding, completing]);
+    expect(calls).toEqual(["POST /api/tasks", `POST /api/tasks/${id}/complete`]);
+    expect(viewTasks(store.getState()).at(-1)).toMatchObject({ id, status: "done" });
+    expect(notified).toEqual([]);
   });
 
   it("validates with the protocol schema before sending", async () => {

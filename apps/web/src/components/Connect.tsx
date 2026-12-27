@@ -1,6 +1,6 @@
 // The two pages an agent's app sends the user to (see `mcp` in the Worker's auth.ts): sign in, then allow the agent.
 import { Check, KeyRound, Loader2, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { linkHandler } from "../lib/router.ts";
 import { authClient } from "../state/auth.ts";

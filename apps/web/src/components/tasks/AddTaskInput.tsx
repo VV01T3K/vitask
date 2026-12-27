@@ -21,19 +21,19 @@ export function AddTaskInput({
 }) {
   const [title, setTitle] = useState("");
   const [error, setError] = useState<UiError | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(0);
   const errorId = useId();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || title.trim() === "") return;
-    setBusy(true);
+    if (title.trim() === "") return;
+    setSaving((count) => count + 1);
     const text = title;
     setTitle(""); // optimistic: the task shows at once, the field is ready for the next one
     const failure = await onAdd(text);
-    setBusy(false);
+    setSaving((count) => count - 1);
     if (failure) {
-      setTitle(text);
+      setTitle((typed) => (typed === "" ? text : typed)); // keep what was typed since
       setError(failure);
     }
   }
@@ -75,7 +75,7 @@ export function AddTaskInput({
           disabled={title.trim() === ""}
           type="submit"
         >
-          {busy ? <Loader2 aria-hidden="true" className="animate-spin" size={14} /> : "+"}
+          {saving > 0 ? <Loader2 aria-hidden="true" className="animate-spin" size={14} /> : "+"}
         </button>
       </div>
       {error ? (

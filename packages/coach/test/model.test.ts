@@ -1,8 +1,8 @@
-import { createServer } from "node:http";
+import { afterEach, describe, expect, it } from "bun:test";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import * as Effect from "effect/Effect";
-import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { groq, type GroqModel } from "../src/index.ts";
 
@@ -12,13 +12,14 @@ afterEach(() => stop());
 /** A stand-in for Groq on localhost; records the requests and answers each with `status` and `lines`. */
 async function groqServer(status: number, body: string, name: GroqModel = "openai/gpt-oss-120b") {
   const requests: { authorization: string | undefined; body: Record<string, unknown> }[] = [];
-  const server = createServer(async (request, response) => {
+  const answer = async (request: IncomingMessage, response: ServerResponse) => {
     let text = "";
     for await (const chunk of request) text += String(chunk);
     requests.push({ authorization: request.headers.authorization, body: JSON.parse(text) });
     const type = status === 200 ? "text/event-stream" : "application/json";
     response.writeHead(status, { "content-type": type }).end(body);
-  });
+  };
+  const server = createServer((request, response) => void answer(request, response));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   stop = () => void server.close();
   const { port } = server.address() as AddressInfo;

@@ -1,8 +1,8 @@
-import { redactAccount, type Model } from "@vitask/coach";
+import { type Model, redactAccount } from "@vitask/coach";
 
 import { runCase } from "./harness.ts";
 import { judge } from "./judge.ts";
-import type { CaseResult, Category, EvalCase } from "./types.ts";
+import type { CaseResult, EvalCase } from "./types.ts";
 
 export type Target = { readonly provider: string; readonly model: string };
 
@@ -104,7 +104,7 @@ export function summarize(results: readonly CaseResult[]): Summary {
       ran.map((r) => r.durationMs),
       95,
     ),
-    byCategory: byCategory as Record<Category, { passed: number; total: number }>,
+    byCategory,
   };
 }
 

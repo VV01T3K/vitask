@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "bun:test";
 
 import { backoffMs, LiveSocket } from "../src/state/socket.ts";
 import type { Action } from "../src/state/types.ts";

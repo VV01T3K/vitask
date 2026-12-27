@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "bun:test";
 
 import { DATASET } from "../src/dataset.ts";
 import { fauxCoach, fauxJudge } from "../src/faux.ts";

@@ -1,7 +1,36 @@
-[run]
-# Run the tools on Bun too (vite-plus, Vitest, Vite, Playwright), although their shebangs say node: no Node needed.
-bun = true
-
 [install]
 # Leave new releases alone for a few days: hijacked packages are usually found and pulled within hours.
 minimumReleaseAge = "3d"
+
+[loader]
+# migrations/*.sql as text in the tests, as Alchemy and the container build bundle them for the Worker.
+".sql" = "text"
+
+[fmt]
+printWidth = 100
+sortImports = true
+sortPackageJson = true
+sortTailwindcss = true
+# Skills are copies from elsewhere; the rest is generated.
+ignorePatterns = [".agents/**", "packages/evals/reports/**"]
+
+[lint]
+typeAware = true
+maxWarnings = 0
+ignorePatterns = [".agents/**"]
+
+# On top of the recommended rules.
+[lint.categories]
+correctness = "warn"
+
+[lint.rules]
+# Not looked at yet: the app has findings in these.
+"jsx-a11y/*" = "off"
+"react-hooks/purity" = "off"
+"react-hooks/refs" = "off"
+"react-hooks/set-state-in-effect" = "off"
+
+[[lint.overrides]]
+# Tests read parsed JSON and hand in stand-ins freely.
+files = ["**/test/**"]
+rules = { "@typescript-eslint/no-unsafe-assignment" = "off", "@typescript-eslint/no-unsafe-member-access" = "off", "@typescript-eslint/no-unsafe-argument" = "off", "@typescript-eslint/no-unsafe-call" = "off", "@typescript-eslint/require-await" = "off" }
