@@ -103,7 +103,7 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 ## Run it locally
 
 Needs Node 24.11 or newer (24 or 26), the vite-plus CLI (`vp`) and a [Groq API key](https://console.groq.com/keys) (the free
-tier works). No Cloudflare account.
+tier works). No Cloudflare account. Alchemy runs on Bun, which `vp install` brings along.
 
 ```bash
 vp install

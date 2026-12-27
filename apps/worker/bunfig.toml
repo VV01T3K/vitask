@@ -1,0 +1,7 @@
+# Alchemy reads .env itself, or the file given with --env-file. Bun, when it runs a file directly, would load .env as well,
+# and a deployment would take whatever .env.production leaves out from the development settings.
+env = false
+
+[run]
+# Run Alchemy on Bun although its shebang says node: it starts faster there.
+bun = true

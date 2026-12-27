@@ -14,7 +14,7 @@ export default defineConfig({
     tasks: {
       deploy: {
         command:
-          "vpr --filter @vitask/web build && alchemy deploy --stage production --env-file .env.production",
+          "vpr --filter @vitask/web build && bun run alchemy deploy --stage production --env-file .env.production",
         cache: false,
       },
       "db:schema": { command: "node scripts/auth-schema.mjs", cache: false },

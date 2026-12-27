@@ -149,6 +149,8 @@ Environment variables, read and checked in `apps/worker/src/env.ts`. An empty on
   each. Alchemy deploys and runs it locally, but only `alchemy.run.ts` knows about it: `src/` is a plain Worker, so
   the same bundle runs in Cloudflare's open-source `workerd` on any machine. This replaced celld, a third-party runtime
   that needed several workarounds.
+- **Alchemy on Bun, the rest on Node.** Alchemy supports both and starts about a third faster on Bun. The app runs on
+  workerd either way.
 - **One alarm instead of a job library.** pi-durable was chosen for the coach chat, whose long tool-using turns needed
   checkpoints. What is left is three kinds of one-step jobs, and those are simpler as rows and an alarm.
 - **Not Effect Cluster.** It solves the same problem (one addressable entity per user) but needs its own servers and a
