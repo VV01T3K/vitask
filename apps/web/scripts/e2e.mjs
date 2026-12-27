@@ -23,7 +23,7 @@ let groq;
 let host;
 if (!target) {
   // The Worker serves the built app from its asset directory.
-  const build = spawnSync(join(webDir, "node_modules/.bin/vp"), ["build"], {
+  const build = spawnSync("bun", ["run", "build"], {
     cwd: webDir,
     stdio: "inherit",
   });

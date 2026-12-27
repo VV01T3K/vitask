@@ -71,7 +71,9 @@ function killTree(child) {
   for (const pid of tree) {
     try {
       process.kill(pid, "SIGKILL");
-    } catch {} // already gone
+    } catch {
+      // already gone
+    }
   }
 }
 
@@ -164,7 +166,9 @@ export async function createHost(name, env) {
       for (let i = 0; i < 240; i++) {
         try {
           if ((await fetch(`${host.base}/api/health`)).ok) return;
-        } catch {} // not listening yet
+        } catch {
+          // not listening yet
+        }
         await sleep(250);
       }
       throw new Error("The server did not start");

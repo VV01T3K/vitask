@@ -4,8 +4,8 @@ import {
   ClientMessage,
   invalidInput,
   PROTOCOL_VERSION,
-  STRICT,
   type ServerMessage,
+  STRICT,
 } from "@vitask/protocol";
 import { DurableObject } from "cloudflare:workers";
 import * as Effect from "effect/Effect";
@@ -135,7 +135,7 @@ export class WorkspaceObject extends DurableObject<Env> {
     }
   }
 
-  override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
+  override webSocketClose(socket: WebSocket, code: number, reason: string): void {
     // 1005 and 1006 describe a close without a frame; they cannot be sent back.
     if (code !== 1005 && code !== 1006) socket.close(code, reason);
   }

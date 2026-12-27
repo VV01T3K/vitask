@@ -16,7 +16,7 @@ import {
 } from "@vitask/protocol";
 import * as Schema from "effect/Schema";
 
-import { toUiError, type http as httpFn } from "./api.ts";
+import { type http as httpFn, toUiError } from "./api.ts";
 import type { Store } from "./store.ts";
 import type { Op, OpResult, UiError } from "./types.ts";
 

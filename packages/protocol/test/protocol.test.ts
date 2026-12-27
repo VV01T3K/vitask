@@ -1,5 +1,6 @@
+import { describe, expect, it } from "bun:test";
+
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
 
 import {
   ApiError,
@@ -52,9 +53,12 @@ describe("WebSocket messages", () => {
   });
 
   it("describes server events and errors", () => {
-    const deleted = { type: "task.deleted", id: "t1" };
+    const deleted = { type: "task.deleted", id: "t1" } as const;
     expect(decode(ServerMessage, deleted)).toEqual(deleted);
-    const error = { type: "error", error: { code: "bad_request", message: "Invalid request" } };
+    const error = {
+      type: "error",
+      error: { code: "bad_request", message: "Invalid request" },
+    } as const;
     expect(decode(ServerMessage, error)).toEqual(error);
     expect(refuses(ApiError, { error: { code: "teapot", message: "?" } })).toBe(true);
   });

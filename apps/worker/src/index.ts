@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 
 import { agentFile, isAgentFile } from "./agent-files.ts";
 import { disconnectAgent, listAgents } from "./agents.ts";
-import { accountsFor, createAuth, type Auth, type AuthSettings } from "./auth.ts";
+import { accountsFor, type Auth, type AuthSettings, createAuth } from "./auth.ts";
 import { applyMigrations } from "./d1-migrations.ts";
 import { authSettings, coaching, type Env } from "./env.ts";
 import { apiError, originAllowed } from "./http.ts";

@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type MouseEvent } from "react";
+import { type MouseEvent, useSyncExternalStore } from "react";
 
 /** Two pages do not need a router library: the path, kept in sync with history. */
 const listeners = new Set<() => void>();

@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "bun:test";
 
 import { createActions } from "../src/state/actions.ts";
-import { RequestFailed, type http } from "../src/state/api.ts";
+import { type http, RequestFailed } from "../src/state/api.ts";
 import { createStore } from "../src/state/store.ts";
 import type { UiError } from "../src/state/types.ts";
 import { viewTasks } from "../src/state/view.ts";

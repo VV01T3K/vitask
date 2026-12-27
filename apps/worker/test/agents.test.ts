@@ -1,3 +1,4 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { DatabaseSync } from "node:sqlite";
 
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
@@ -12,7 +13,6 @@ import { betterAuth } from "better-auth";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { connectedAgent, disconnectAgent, listAgents } from "../src/agents.ts";
 import { type Auth, authOptions } from "../src/auth.ts";
@@ -31,7 +31,7 @@ const settings = {
 
 const db = new DatabaseSync(":memory:");
 for (const [, sql] of MIGRATIONS) db.exec(sql);
-const auth = betterAuth(authOptions(settings, db)) as Auth;
+const auth: Auth = betterAuth(authOptions(settings, db));
 
 const runtime = ManagedRuntime.make(
   layerInProcess(Coach.layer).pipe(
@@ -136,7 +136,7 @@ async function answerConsent(url: URL, cookie: string, accept: boolean): Promise
     headers: { Cookie: cookie, Origin: APP, "Content-Type": "application/json" },
     body: JSON.stringify({ accept, oauth_query: page.search.slice(1) }),
   });
-  const { url: back } = (await consent.json()) as { url: string };
+  const { url: back } = await consent.json<{ url: string }>();
   expect(back.startsWith(CALLBACK)).toBe(true);
   return new URL(back);
 }

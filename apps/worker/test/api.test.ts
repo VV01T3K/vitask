@@ -1,3 +1,5 @@
+import { afterAll, describe, expect, it } from "bun:test";
+
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
 import { Coach, Events, layerInProcess, layerModel, scripted } from "@vitask/coach";
 import { ApiError, Snapshot } from "@vitask/protocol";
@@ -5,7 +7,6 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { layerApi } from "../src/api.ts";
 

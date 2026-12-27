@@ -1,5 +1,5 @@
 import { CloudUpload, KeyRound, Loader2, LogOut, UserRound } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { authClient, reloadWorkspace } from "../state/auth.ts";

@@ -90,10 +90,10 @@ the Worker; a tool call goes on to the `WorkspaceObject` by RPC (`runTool`). Not
 
 **Files for agents** (`src/agent-files.ts`), written by the Worker because they name the deployment's own address:
 
-| Path                                               | Tells                                                                     |
-| -------------------------------------------------- | ------------------------------------------------------------------------- |
-| `/auth.md`                                         | How an agent gets access                                                  |
-| `/llms.txt`                                        | What the site is, and the tools                                           |
+| Path                                               | Tells                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------ |
+| `/auth.md`                                         | How an agent gets access                                                 |
+| `/llms.txt`                                        | What the site is, and the tools                                          |
 | `/mcp/server-card`, `/.well-known/ai-catalog.json` | The same for programs: an MCP server card, and the catalog that lists it |
 
 `/auth.md` describes the sign-in above. It says plainly that vitask does not support the
@@ -198,9 +198,9 @@ Environment variables, read and checked in `apps/worker/src/env.ts`. An empty on
   the same bundle runs in Cloudflare's open-source `workerd` on any machine. This replaced celld, a third-party runtime
   that needed several workarounds.
 - **Bun for the tooling, no Node.** It installs the packages, runs Alchemy (which starts about a third faster than on
-  Node), the scripts and vite-plus (format, lint, types, unit tests, web build), and bundles the Worker for the
-  container. The app itself runs on workerd, which takes JavaScript, so Bun's native compiler (`bun compile`) and
-  bytecode do not apply to it.
+  Node) and the scripts, formats, lints, type checks and tests the code, and bundles the Worker for the container. The web
+  app is built by Vite, on Bun. The app itself runs on workerd, which takes JavaScript, so Bun's native compiler
+  (`bun compile`) and bytecode do not apply to it.
 - **One alarm instead of a job library.** pi-durable was chosen for the coach chat, whose long tool-using turns needed
   checkpoints. What is left is three kinds of one-step jobs, and those are simpler as rows and an alarm.
 - **Not Effect Cluster.** It solves the same problem (one addressable entity per user) but needs its own servers and a

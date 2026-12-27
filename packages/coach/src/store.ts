@@ -4,8 +4,8 @@ import {
   Nudge,
   Session,
   Task,
-  TurnLogEntry,
   type TextSource,
+  TurnLogEntry,
 } from "@vitask/protocol";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -77,11 +77,7 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
     return {
       /** Runs the effect's reads and writes as one unit; a failure undoes them. */
       transaction: <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-        sql.withTransaction(effect).pipe(Effect.catchTag("SqlError", Effect.die)) as Effect.Effect<
-          A,
-          E,
-          R
-        >,
+        sql.withTransaction(effect).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       tasks: rows(Task, sql`SELECT * FROM tasks ORDER BY "order", createdAt`),
       task: (id: string) => first(Task, sql`SELECT * FROM tasks WHERE id = ${id}`),

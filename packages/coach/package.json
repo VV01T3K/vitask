@@ -6,11 +6,6 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "scripts": {
-    "check": "vp check",
-    "fix": "vp check --fix",
-    "test": "vp test run"
-  },
   "dependencies": {
     "@tanstack/ai": "catalog:",
     "@tanstack/ai-groq": "1.2.0",
@@ -20,7 +15,7 @@
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",
     "@types/node": "catalog:",
-    "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "bun-types": "catalog:",
+    "typescript": "catalog:"
   }
 }

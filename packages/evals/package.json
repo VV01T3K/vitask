@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "vp check",
-    "fix": "vp check --fix",
-    "test": "vp test run"
+    "eval": "bun src/cli.ts",
+    "eval:faux": "bun src/cli.ts --faux",
+    "eval:matrix": "bun src/cli.ts --matrix"
   },
   "dependencies": {
     "@effect/sql-sqlite-node": "catalog:",
@@ -16,7 +16,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "bun-types": "catalog:",
+    "typescript": "catalog:"
   }
 }

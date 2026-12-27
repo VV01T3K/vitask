@@ -31,6 +31,3 @@ dist
 # apps/web builds into the Worker's asset directory
 apps/worker/public/
 apps/web/test-results/
-
-# Vitest cache
-.vitest/

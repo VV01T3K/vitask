@@ -5,9 +5,10 @@
   "scripts": {
     "dev": "mkdir -p public && bun run alchemy dev --stage dev",
     "bundle": "bun build src/index.ts --format=esm --target=browser --conditions=workerd --conditions=worker --external='cloudflare:*' --external='node:*' --loader=.sql:text --outfile=dist/worker.js",
-    "test": "vp test run",
-    "check": "vp check",
-    "fix": "vp check --fix"
+    "deploy": "bun run --cwd ../web build && bun run alchemy deploy --stage production --env-file .env.production",
+    "db:schema": "bun scripts/auth-schema.mjs",
+    "test:integration": "bun scripts/integration.mjs alchemy",
+    "test:integration:container": "bun scripts/integration.mjs container"
   },
   "dependencies": {
     "@better-auth/cimd": "catalog:",
@@ -30,7 +31,7 @@
     "@modelcontextprotocol/client": "catalog:",
     "@types/node": "catalog:",
     "alchemy": "2.0.0-beta.88",
-    "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "bun-types": "catalog:",
+    "typescript": "catalog:"
   }
 }

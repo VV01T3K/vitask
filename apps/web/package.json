@@ -3,12 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vp dev",
-    "build": "vp build",
-    "preview": "vp preview",
-    "test": "vp test run",
-    "check": "vp check",
-    "fix": "vp check --fix"
+    "dev": "bun --bun vite",
+    "build": "bun --bun vite build",
+    "preview": "bun --bun vite preview",
+    "test:e2e": "bun scripts/e2e.mjs"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "catalog:",
@@ -29,9 +27,10 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "bun-types": "catalog:",
     "playwright": "1.66.1",
     "tailwindcss": "4.3.5",
     "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "vite": "8.4.4"
   }
 }

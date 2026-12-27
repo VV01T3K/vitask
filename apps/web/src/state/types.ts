@@ -36,10 +36,7 @@ export type Op =
 
 /** What the server answered to an op, folded into the confirmed state on commit. */
 export type OpResult =
-  | { task: Task }
-  | { timer: CareTimer }
-  | { deletedTaskId: string }
-  | { deletedTimerId: string };
+  { task: Task } | { timer: CareTimer } | { deletedTaskId: string } | { deletedTimerId: string };
 
 export type State = {
   connection: Connection;

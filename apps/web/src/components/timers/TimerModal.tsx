@@ -1,6 +1,6 @@
 import type { CareTimer } from "@vitask/protocol";
 import { Loader2 } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { describeError } from "../../lib/errors.ts";
 import { defaultTimerAppearance, type TimerAppearance } from "../../lib/timerAppearance.ts";

@@ -4,7 +4,7 @@ import { passkey } from "@better-auth/passkey";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { jwt } from "better-auth/plugins";
 
-import { workspaceForNewAccount, type Accounts } from "./identity.ts";
+import { type Accounts, workspaceForNewAccount } from "./identity.ts";
 
 /** Everything the auth setup reads from the environment, already validated. */
 export type AuthSettings = {
@@ -48,6 +48,8 @@ export function authOptions(settings: AuthSettings, database: BetterAuthOptions[
     secret: settings.secret,
     // Would turn a session into a token with the same signature as the agents' tokens.
     disabledPaths: ["/token"],
+    // Its type also names database packages that are not installed here.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     database,
     trustedOrigins: [app.origin, ...settings.extraOrigins],
     user: {

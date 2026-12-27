@@ -1,4 +1,4 @@
-import { ServerMessage, type ClientMessage } from "@vitask/protocol";
+import { type ClientMessage, ServerMessage } from "@vitask/protocol";
 import * as Schema from "effect/Schema";
 
 import type { Action } from "./types.ts";

@@ -107,8 +107,8 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 | Agents   | MCP TypeScript SDK 2; Better Auth as the OAuth 2.1 provider                   |
 | Contract | `packages/protocol`: Effect Schema for the domain, HTTP API and WebSocket     |
 | Web      | React 19, Vite, Tailwind CSS 4, no router or data library (one reducer store) |
-| Tooling  | Bun, and on it vite-plus for format, lint, types, tests and the web build     |
-| Tests    | Vitest (via vite-plus), Playwright e2e with a virtual WebAuthn authenticator  |
+| Tooling  | Bun: packages, scripts, format, lint, types, Worker bundle                    |
+| Tests    | `bun test`, Playwright e2e with a virtual WebAuthn authenticator              |
 
 ## Run it locally
 
