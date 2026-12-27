@@ -6,7 +6,7 @@ import { disconnectAgent, listAgents } from "./agents.ts";
 import { accountsFor, type Auth, type AuthSettings, createAuth } from "./auth.ts";
 import { applyMigrations } from "./d1-migrations.ts";
 import { authSettings, coaching, type Env } from "./env.ts";
-import { apiError, originAllowed } from "./http.ts";
+import { apiError, originAllowed, withSecurityHeaders } from "./http.ts";
 import { resolveIdentity } from "./identity.ts";
 import { handleMcp } from "./mcp.ts";
 
@@ -113,6 +113,7 @@ const answer = (request: Request, env: Env) =>
         apiError("internal", "Something went wrong."),
       ),
     ),
+    Effect.map((response) => withSecurityHeaders(response, env.BETTER_AUTH_URL)),
   );
 
 export default {

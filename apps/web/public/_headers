@@ -1,0 +1,9 @@
+# Browser security for the web app's files, applied by the asset server on Cloudflare and in the container. What the
+# Worker answers itself gets its headers in apps/worker/src/http.ts.
+# Styles may be inline because the toasts and the theme change add <style> elements.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), geolocation=(), microphone=()
