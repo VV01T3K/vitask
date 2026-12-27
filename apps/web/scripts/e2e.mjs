@@ -109,11 +109,24 @@ try {
 
   await step("add two more tasks", async () => {
     const input = page.getByRole("textbox", { name: "Add task" });
-    for (const title of ["Prepare the demo", "Reply to the design review"]) {
+    // Slow saves, so the second task is entered while the first is still on its way.
+    await page.route("**/api/tasks", async (route) => {
+      await new Promise((done) => setTimeout(done, 500));
+      await route.continue();
+    });
+    const titles = ["Prepare the demo", "Reply to the design review"];
+    const saved = page.waitForResponse(
+      (response) => response.request().postDataJSON()?.title === titles[1],
+      { timeout: 5_000 },
+    );
+    for (const title of titles) {
       await input.fill(title);
       await input.press("Enter");
-      await page.getByRole("button", { name: `Mark ${title} complete` }).waitFor();
     }
+    await saved;
+    for (const title of titles)
+      await page.getByRole("button", { name: `Mark ${title} complete` }).waitFor();
+    await page.unroute("**/api/tasks");
   });
 
   await step("desktop dark screenshot", async () => {
