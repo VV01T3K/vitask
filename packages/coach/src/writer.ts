@@ -51,12 +51,13 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
     /** What the requests under way may cost: they are only in the log once they are answered. */
     let underWay = 0;
 
+    /** Budgets reset at midnight UTC. */
+    const today = Effect.map(Clock.currentTimeMillis, (now) => now - (now % DAY_MS));
+
     const budget = Effect.gen(function* (): Effect.fn.Return<BudgetStatus> {
-      const now = yield* Clock.currentTimeMillis;
       return {
         dailyTokenLimit: settings.dailyTokenBudget,
-        // Budgets reset at midnight UTC.
-        tokensUsedToday: yield* store.tokensSince(now - (now % DAY_MS)),
+        tokensUsedToday: yield* store.tokensSince(yield* today),
       };
     });
 
@@ -80,7 +81,7 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
         error: null,
         ...result,
       };
-      yield* store.insertTurn(turn);
+      yield* store.insertTurn(turn, yield* today);
       yield* events.publish({ type: "turn.logged", turn });
       yield* events.publish({ type: "budget.updated", budget: yield* budget });
     });

@@ -30,8 +30,12 @@ const ChangeRow = Schema.Struct({
   timers: Schema.fromJsonString(StoredChange.fields.timers),
 });
 const encodeChange = Schema.encodeSync(ChangeRow);
-/** The log is for looking back and undoing, so it does not grow forever. */
+/** History is for looking back and undoing, so it does not grow forever. */
 const CHANGES_KEPT = 200;
+const SESSIONS_KEPT = 100;
+const TURNS_KEPT = 1000;
+/** Of tasks that are gone: undoing an agent's change can bring those back. */
+const HYPES_KEPT = CHANGES_KEPT;
 
 type Row = Record<string, unknown>;
 const toRow = (value: object): Row =>
@@ -100,7 +104,15 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
       latestSession: first(Session, sql`SELECT * FROM sessions ORDER BY startedAt DESC LIMIT 1`),
       /** The session that is running or being wrapped up; there is at most one. */
       openSession: first(Session, sql`SELECT * FROM sessions WHERE status != 'ended'`),
-      insertSession: (session: Session) => insert("sessions", session),
+      insertSession: (session: Session) =>
+        insert("sessions", session).pipe(
+          Effect.andThen(
+            sql`DELETE FROM sessions WHERE rowid <= (SELECT MAX(rowid) FROM sessions) - ${SESSIONS_KEPT}`,
+          ),
+          Effect.andThen(sql`DELETE FROM nudges WHERE sessionId NOT IN (SELECT id FROM sessions)`),
+          Effect.orDie,
+          Effect.asVoid,
+        ),
       /** Changes a session only while it is still in `from`, so of two that race to end it one wins. */
       moveSession: (id: string, from: Session["status"], changes: Changes<Session>) =>
         first(
@@ -116,7 +128,17 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
       claimHype: (hype: Hype) =>
         first(
           Hype,
-          sql`INSERT INTO hypes ${sql.insert(toRow(hype))} ON CONFLICT (taskId) DO NOTHING RETURNING *`,
+          Effect.andThen(
+            sql`DELETE FROM hypes WHERE rowid <= (SELECT MAX(rowid) FROM hypes) - ${HYPES_KEPT}
+              AND message IS NOT NULL AND taskId NOT IN (SELECT id FROM tasks)`,
+            sql`INSERT INTO hypes ${sql.insert(toRow(hype))} ON CONFLICT (taskId) DO NOTHING RETURNING *`,
+          ),
+        ),
+      /** Forgets the hype for completing the task at that time, written or not. */
+      deleteHype: (taskId: string, completedAt: number) =>
+        sql`DELETE FROM hypes WHERE taskId = ${taskId} AND createdAt = ${completedAt}`.pipe(
+          Effect.orDie,
+          Effect.asVoid,
         ),
       hype: (taskId: string) => first(Hype, sql`SELECT * FROM hypes WHERE taskId = ${taskId}`),
       hypes: (limit: number) =>
@@ -154,7 +176,13 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
       markUndone: (id: string, undoneAt: number) =>
         first(ChangeRow, sql`UPDATE changes SET ${set({ undoneAt })} WHERE id = ${id} RETURNING *`),
 
-      insertTurn: (turn: TurnLogEntry) => insert("turns", turn),
+      /** Keeps all the turns since `today` that cost tokens: the day's budget is counted from them. */
+      insertTurn: (turn: TurnLogEntry, today: number) =>
+        Effect.andThen(
+          insert("turns", turn),
+          sql`DELETE FROM turns WHERE rowid <= (SELECT MAX(rowid) FROM turns) - ${TURNS_KEPT}
+            AND (at < ${today} OR inputTokens + outputTokens = 0)`,
+        ).pipe(Effect.orDie, Effect.asVoid),
       turns: (limit: number) =>
         rows(TurnLogEntry, sql`SELECT * FROM turns ORDER BY at DESC, rowid DESC LIMIT ${limit}`),
       /** Input plus output tokens of every turn at or after `since`. */

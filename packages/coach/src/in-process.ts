@@ -16,19 +16,23 @@ export const layerInProcess = <A, E, R>(coach: Layer.Layer<A | Coach, E, R | Ala
       const wakes = yield* FiberSet.make();
       const oneAtATime = yield* Semaphore.make(1);
       let wake: Effect.Effect<void> = Effect.void;
+      // Forked with the services of the host: the alarm is set inside a transaction, which is over when it goes off.
+      const sleep = yield* FiberHandle.runtime(sleeping)();
       const alarm = Layer.succeed(Alarm, {
         set: (at) =>
           at === null
             ? FiberHandle.clear(sleeping)
-            : Clock.currentTimeMillis.pipe(
-                Effect.flatMap((now) => Effect.sleep(Math.max(0, at - now))),
-                // In a fiber of its own: the wake sets the next alarm, which replaces this one.
-                Effect.andThen(
-                  FiberSet.run(wakes, oneAtATime.withPermit(Effect.suspend(() => wake))),
-                ),
-                FiberHandle.run(sleeping),
-                Effect.asVoid,
-              ),
+            : Effect.sync(() => {
+                sleep(
+                  Clock.currentTimeMillis.pipe(
+                    Effect.flatMap((now) => Effect.sleep(Math.max(0, at - now))),
+                    // In a fiber of its own: the wake sets the next alarm, which replaces this one.
+                    Effect.andThen(
+                      FiberSet.run(wakes, oneAtATime.withPermit(Effect.suspend(() => wake))),
+                    ),
+                  ),
+                );
+              }),
       });
       const wired = Layer.effectDiscard(
         Effect.map(Coach, (built) => {

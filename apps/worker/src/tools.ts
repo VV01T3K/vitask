@@ -173,7 +173,8 @@ export const TOOLS = {
   }),
   start_session: tool({
     title: "Start a focus session",
-    description: "Starts a focus session and its care timers. Does nothing if one is running.",
+    description:
+      "Starts a focus session and its care timers. Does nothing if one is running; refuses while the last one is being wrapped up.",
     input: nothing,
     run: () => Coach.use((coach) => Effect.map(coach.startSession(), sessionView)),
   }),

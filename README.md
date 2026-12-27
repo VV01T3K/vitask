@@ -15,8 +15,8 @@ The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
   timers keep running; come back and the nudges are there.
 - **Hype.** Completing a task gets a one-line celebration.
 - **Bring your own agent.** Connect Claude, ChatGPT, Cursor or any other MCP client: give it the address, sign in with
-  your passkey, allow it. It can then manage your tasks, timers and sessions. You see each change as it happens and can
-  undo it, and disconnect the agent at any time.
+  your passkey, allow it. It can then manage your tasks, timers and sessions. You see each change as it happens, can
+  undo what it did to tasks and timers, and disconnect the agent at any time.
   Agents find their way by themselves: `/auth.md` tells them how to get access, `/llms.txt` what the site is.
 - **Wrap-up.** Ending a session writes a debrief from what actually happened: tasks done, breaks taken, focus time.
 - **Activity.** Every model request the coach made, with its tokens, cost and latency.
@@ -94,7 +94,7 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 - **Browser rules.** A Content-Security-Policy allows only the app's own scripts and no framing, for the web app
   (`apps/web/public/_headers`) and the API alike. Personal answers are never cached.
 - **Agents.** They sign in over OAuth 2.1 and only reach the workspace of the user who allowed them. Each request checks
-  that the user has not disconnected them since. What they change is logged and can be undone.
+  that the user has not disconnected them since. What they change is logged; changes to tasks and timers can be undone.
 - **Passkeys only.** No passwords, no email. Accounts are Better Auth users in D1 with a passkey; each account owns
   exactly one workspace, and once owned, only that account's session reaches it.
 

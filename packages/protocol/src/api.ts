@@ -129,7 +129,10 @@ export const WorkspaceApi = HttpApi.make("vitask")
         query: limit,
         success: TurnLogResponse,
       }),
-      HttpApiEndpoint.post("startSession", "/session/start", { success: Session }),
+      HttpApiEndpoint.post("startSession", "/session/start", {
+        success: Session,
+        error: Conflict,
+      }),
       HttpApiEndpoint.post("endSession", "/session/end", {
         success: Session,
         error: NoActiveSession,
