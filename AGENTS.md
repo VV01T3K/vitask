@@ -1,6 +1,7 @@
 ## Development
 
-use vpr (Bun installs the packages and runs Alchemy; everything else runs on Node)
+use vpr. Bun installs the packages, runs Alchemy and the scripts, and bundles the Worker for the container; Node only runs
+vite-plus (format, lint, types, unit tests, web build)
 
 Never change staged state
 
@@ -18,7 +19,7 @@ Setup: copy `apps/worker/.env.example` to `apps/worker/.env` and set `GROQ_API_K
 Only `apps/worker/alchemy.run.ts` may import Alchemy: `src/` has to stay a plain Worker, because the container runs it on
 workerd alone. A new binding or setting goes in `src/env.ts`, `alchemy.run.ts` and `deploy/wrangler.jsonc`.
 Alchemy runs on Bun, set up in `apps/worker/bunfig.toml`: call it as `bun run alchemy ...` from
-`apps/worker`. Everything else runs on Node.
+`apps/worker`.
 
 Work the coach owes the user is a row in its database (`packages/coach/src/coach.ts`): save a job's result in the same
 transaction that makes it no longer due, and give new kinds of jobs a line in `Store.nextDue`.

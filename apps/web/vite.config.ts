@@ -24,5 +24,5 @@ export default defineConfig({
   build: { outDir: "../worker/public", emptyOutDir: true },
   test: { include: ["test/**/*.test.ts"], environment: "node" },
   // Drives a real server, so it always runs.
-  run: { tasks: { "test:e2e": { command: "node scripts/e2e.mjs", cache: false } } },
+  run: { tasks: { "test:e2e": { command: "bun scripts/e2e.mjs", cache: false } } },
 });

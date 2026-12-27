@@ -1,10 +1,9 @@
 # vitask on one machine: Cloudflare's workerd with the Worker, the web app and, on a volume, everyone's data.
-FROM node:24.24.0-bookworm-slim AS build
+# The same Bun as in package.json.
+FROM oven/bun:1.5.0-slim AS build
 WORKDIR /app
 COPY . .
-# Bun, in the version package.json asks for.
-RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
-  && bun install --frozen-lockfile --filter @vitask/web --filter @vitask/worker \
+RUN bun install --frozen-lockfile --filter @vitask/web --filter @vitask/worker \
   && bun run --filter @vitask/web build \
   && bun run --filter @vitask/worker bundle \
   && mkdir /data

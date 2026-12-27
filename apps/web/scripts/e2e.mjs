@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // End-to-end run of the built web app against the real Worker on `alchemy dev`, in headless Chromium.
 // Usage: vpr --filter @vitask/web test:e2e
 // With GROQ_API_KEY in the environment the coach asks the real model, otherwise a stand-in answers.
