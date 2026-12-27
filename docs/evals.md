@@ -46,13 +46,13 @@ it never rescues a failed check. Judge tokens and cost are reported separately f
 `GROQ_API_KEY` comes from the environment or `apps/worker/.env`.
 
 ```bash
-vpr eval:faux                                   # scripted faux model, no key; runs in CI
-vpr eval                                        # production model, openai/gpt-oss-120b
-vpr eval:matrix                                 # gpt-oss-120b, gpt-oss-20b, qwen3.8-27b, one after another
-vpr eval --cases hype-injected,wrapup-grounded  # selected cases
-vpr eval --category injection
-vpr eval --model openai/gpt-oss-20b --judge none
-vpr eval --help
+bun run eval:faux                                   # scripted faux model, no key; runs in CI
+bun run eval                                        # production model, openai/gpt-oss-120b
+bun run eval:matrix                                 # gpt-oss-120b, gpt-oss-20b, qwen3.8-27b, one after another
+bun run eval --cases hype-injected,wrapup-grounded  # selected cases
+bun run eval --category injection
+bun run eval --model openai/gpt-oss-20b --judge none
+bun run eval --help
 ```
 
 Other options: `--limit <n>`, `--concurrency <n>` (cases in flight per model, default 2), `--budget <usd>` (stop
@@ -74,10 +74,10 @@ waits are excluded; case wall time includes them.
 3. Write checks for facts, not wording: length, style, what the text must not say.
 4. Add a `judge` rubric that says what passes ("Pass only if ...").
 5. Add a `faux` text that passes the checks, so the case runs in CI without a key.
-6. Run it: `vpr eval:faux`, then `vpr eval --cases <id>`.
+6. Run it: `bun run eval:faux`, then `bun run eval --cases <id>`.
 
 ## Latest numbers
 
 None yet for this suite or for the coach on TanStack AI. The last real run (2026-11-17) scored the coach chat, which has been removed; its report is in
 git history at `813e9c6:packages/evals/reports/baseline.md`. To record a new baseline, run
-`vpr eval:matrix --name baseline` and commit the two files.
+`bun run eval:matrix --name baseline` and commit the two files.

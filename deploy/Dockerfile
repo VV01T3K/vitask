@@ -2,8 +2,11 @@
 # The same Bun as in package.json.
 FROM oven/bun:1.5.0-slim AS build
 WORKDIR /app
+# Packages first, so a change to the code alone does not download them again.
+COPY package.json bun.lock ./
+RUN bun pm fetch
 COPY . .
-RUN bun install --frozen-lockfile --filter @vitask/web --filter @vitask/worker \
+RUN bun install --offline --frozen-lockfile --filter @vitask/web --filter @vitask/worker \
   && bun run --filter @vitask/web build \
   && bun run --filter @vitask/worker bundle \
   && mkdir /data

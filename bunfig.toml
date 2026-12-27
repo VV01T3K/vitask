@@ -1,0 +1,7 @@
+[run]
+# Run the tools on Bun too (vite-plus, Vitest, Vite, Playwright), although their shebangs say node: no Node needed.
+bun = true
+
+[install]
+# Leave new releases alone for a few days: hijacked packages are usually found and pulled within hours.
+minimumReleaseAge = "3d"

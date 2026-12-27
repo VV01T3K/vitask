@@ -36,9 +36,14 @@
     "check": "vpr -r check",
     "fix": "vpr -r fix",
     "test": "vpr -r test",
+    "test:integration": "vpr --filter @vitask/worker test:integration",
+    "test:integration:container": "vpr --filter @vitask/worker test:integration:container",
+    "test:e2e": "vpr --filter @vitask/web test:e2e",
     "eval": "vpr --filter @vitask/evals eval",
     "eval:faux": "vpr --filter @vitask/evals eval:faux",
-    "eval:matrix": "vpr --filter @vitask/evals eval:matrix"
+    "eval:matrix": "vpr --filter @vitask/evals eval:matrix",
+    "db:schema": "vpr --filter @vitask/worker db:schema",
+    "deploy": "vpr --filter @vitask/worker deploy"
   },
   "devDependencies": {
     "vite-plus": "catalog:"
@@ -51,8 +56,5 @@
     "lightningcss",
     "workerd"
   ],
-  "engines": {
-    "node": "^24.11.0 || >=26.0.0"
-  },
   "packageManager": "bun@1.5.0"
 }
