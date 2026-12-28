@@ -19,12 +19,29 @@ export function apiError(code: ErrorCode, message: string): Response {
 /**
  * Same-origin policy for state-changing requests and WebSocket upgrades: a browser always sends `Origin` there, so
  * a foreign one is refused. Requests without `Origin` come from non-browser clients, which cookies-based CSRF cannot
- * reach. `allowed` holds the app's public origin, because behind a TLS proxy the request itself arrives as http.
+ * reach. `allowed` holds the app's configured origins; the address the request came in on proves nothing.
  */
 export function originAllowed(request: Request, allowed: readonly string[]): boolean {
   const origin = request.headers.get("Origin");
   if (origin === null) return request.headers.get("Sec-Fetch-Site") !== "cross-site";
-  return origin === new URL(request.url).origin || allowed.includes(origin);
+  return allowed.includes(origin);
+}
+
+/** The request with its body read, or undefined when that is longer than `max` bytes. */
+export async function withBodyUpTo(max: number, request: Request): Promise<Request | undefined> {
+  if (!request.body) return request;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Counted as it comes in: the length a client announces is optional.
+  for await (const chunk of request.body as ReadableStream<Uint8Array>) {
+    size += chunk.byteLength;
+    if (size > max) return undefined;
+    chunks.push(chunk);
+  }
+  return new Request(request, {
+    method: request.method,
+    body: await new Blob(chunks).arrayBuffer(),
+  });
 }
 
 /**

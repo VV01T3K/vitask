@@ -6,16 +6,20 @@ import { disconnectAgent, listAgents } from "./agents.ts";
 import { accountsFor, type Auth, type AuthSettings, createAuth } from "./auth.ts";
 import { applyMigrations } from "./d1-migrations.ts";
 import { authSettings, type Env, workspaceSettings } from "./env.ts";
-import { apiError, originAllowed, withSecurityHeaders } from "./http.ts";
+import { apiError, originAllowed, withBodyUpTo, withSecurityHeaders } from "./http.ts";
 import { resolveIdentity } from "./identity.ts";
 import { handleMcp } from "./mcp.ts";
 import { admit } from "./sockets.ts";
-import { mayOpenWorkspace } from "./usage.ts";
+import { deleteUnusedClients, mayOpenWorkspace } from "./usage.ts";
 
 export { WorkspaceObject } from "./workspace-object.ts";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const AUTH_PATH = "/api/auth";
+/** Open to everyone, as MCP asks: how an agent's app introduces itself. */
+const REGISTER_PATH = `${AUTH_PATH}/oauth2/register`;
+/** Better Auth sets no limit, and stores much of what it gets. */
+const MAX_AUTH_BODY = 16 * 1024;
 const AGENTS_PATH = "/api/agents";
 const MCP_PATH = "/mcp";
 /** Where agents' apps look up how to sign in. */
@@ -75,7 +79,12 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
     pathname.startsWith(`${AUTH_PATH}/`) ||
     pathname.startsWith(DISCOVERY_PATH)
   )
-    return yield* Effect.promise(() => auth.handler(request));
+    return yield* Effect.promise(async () => {
+      const bounded = await withBodyUpTo(MAX_AUTH_BODY, request);
+      if (!bounded) return apiError("bad_request", "The request is too large");
+      if (pathname === REGISTER_PATH) await deleteUnusedClients(env.DB, Date.now());
+      return auth.handler(bounded);
+    });
 
   const upgrade =
     pathname === WS_PATH && request.headers.get("Upgrade")?.toLowerCase() === "websocket";
@@ -92,6 +101,8 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
   const identity = yield* Effect.promise(() =>
     resolveIdentity(request, settings.cookieSecret, accountsFor(auth), {
       mint: !upgrade,
+      // A connection lasts as long as its session, so that must not have ended already.
+      fresh: upgrade,
       secure: settings.appUrl.startsWith("https:"),
     }),
   );

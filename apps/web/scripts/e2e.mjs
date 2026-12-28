@@ -382,8 +382,8 @@ try {
   const kept = "Keep this across devices";
   const taskButton = () => authPage.getByRole("button", { name: `Mark ${kept} complete` });
   /** Another live connection with the browser's cookies, as a second tab has; `ended` waits for the server to end it. */
-  const openConnection = async () => {
-    const cookies = await authContext.cookies();
+  const openConnection = async (savedCookies) => {
+    const cookies = savedCookies ?? (await authContext.cookies());
     const socket = new WebSocket(`${base.replace("http", "ws")}/api/ws?protocol=3`, {
       headers: {
         Origin: base,
@@ -399,8 +399,10 @@ try {
       socket.addEventListener("error", () => failed(new Error("no connection")), { once: true });
     });
     return {
+      cookies,
       async ended() {
-        const code = await Promise.race([closed, sleep(5_000)]);
+        // The server says so at once, but workerd can take 10 s more to end the connection under it.
+        const code = await Promise.race([closed, sleep(15_000)]);
         if (code !== 4001) throw new Error(`the old connection is still there (${code})`);
       },
     };
@@ -452,6 +454,11 @@ try {
     if (await taskButton().count()) throw new Error("the account's task is visible after sign-out");
     await inOtherTab.waitFor({ state: "detached", timeout: 10_000 });
     await connection.ended();
+    const back = await openConnection(connection.cookies).then(
+      () => true,
+      () => false,
+    );
+    if (back) throw new Error("the cookies from before the sign-out still open a connection");
     await otherTab.close();
   });
 

@@ -15,6 +15,7 @@ import {
   PROTOCOL_VERSION,
   type ServerMessage,
   STRICT,
+  WS_PATH,
 } from "@vitask/protocol";
 import { DurableObject } from "cloudflare:workers";
 import * as Effect from "effect/Effect";
@@ -33,7 +34,7 @@ import { type ToolName, TOOLS } from "./tools.ts";
 const decodeMessage = Schema.decodeUnknownResult(Schema.fromJsonString(ClientMessage), STRICT);
 const text = (message: ServerMessage) => JSON.stringify(message);
 
-/** Far more than a person with a few tabs and agents needs. */
+/** Far more than a person with a few tabs needs, or their agents. */
 const REQUESTS_PER_MINUTE = 300;
 const MAX_SOCKETS = 30;
 const TOO_MANY = "Too many requests. Wait a minute and try again.";
@@ -55,7 +56,12 @@ export class WorkspaceObject extends DurableObject<Env> {
   readonly #expiry: Expiry;
   #coach: OpenCoach;
   // In memory: a flood keeps the object there, and one that was evicted had no flood.
-  #window = { minute: 0, requests: 0 };
+  #window = { minute: 0, user: 0, agents: 0 };
+  /**
+   * What no longer lets anyone in. In memory is enough: the Worker checks this in the database too, so it only matters
+   * for a connection that was checked just before the end and arrives here just after it.
+   */
+  readonly #ended = new Set<string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -126,25 +132,29 @@ export class WorkspaceObject extends DurableObject<Env> {
     });
   }
 
-  /** Counts a request, which is also a sign of use; false when this workspace has had too many in this minute. */
-  #admit(): boolean {
+  /**
+   * Counts a request, which is also a sign of use; false when there were too many in this minute. Agents have a count of
+   * their own, so one that runs wild does not lock the user out.
+   */
+  #admit(who: "user" | "agents"): boolean {
     const now = Date.now();
     this.#expiry.used(now);
     const minute = Math.floor(now / 60_000);
-    if (this.#window.minute !== minute) this.#window = { minute, requests: 0 };
-    return ++this.#window.requests <= REQUESTS_PER_MINUTE;
+    if (this.#window.minute !== minute) this.#window = { minute, user: 0, agents: 0 };
+    return ++this.#window[who] <= REQUESTS_PER_MINUTE;
   }
 
   override async fetch(request: Request): Promise<Response> {
-    if (!this.#admit()) return apiError("rate_limited", TOO_MANY);
-    return request.headers.get("Upgrade")?.toLowerCase() === "websocket"
+    if (!this.#admit("user")) return apiError("rate_limited", TOO_MANY);
+    // The one path on which the Worker says what lets a connection in.
+    return new URL(request.url).pathname === WS_PATH
       ? this.#acceptSocket(request)
       : this.#coach.api.handler(request);
   }
 
   /** Runs a tool for one of the user's agents. `input` has been checked against the tool's schema (mcp.ts). */
   async runTool(agentName: string, tool: ToolName, input: unknown) {
-    if (!this.#admit()) return { ok: false, answer: TOO_MANY };
+    if (!this.#admit("agents")) return { ok: false, answer: TOO_MANY };
     const run = TOOLS[tool].run as (input: unknown) => ReturnType<(typeof TOOLS)[ToolName]["run"]>;
     return this.#coach.runtime.runPromise(
       run(input).pipe(
@@ -168,8 +178,9 @@ export class WorkspaceObject extends DurableObject<Env> {
     }
     if (this.ctx.getWebSockets().length >= MAX_SOCKETS)
       return apiError("rate_limited", "This workspace is open in too many places.");
-    const { 0: client, 1: server } = new WebSocketPair();
     const { tag, expiresAt } = admission(request);
+    if (this.#ended.has(tag)) return apiError("unauthorized", "Sign-in changed");
+    const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [tag]);
     server.serializeAttachment({ expiresAt });
     await this.#greet(server);
@@ -178,7 +189,9 @@ export class WorkspaceObject extends DurableObject<Env> {
 
   /** Closes the sockets that a session let in, or, with null, the anonymous cookie. */
   closeSockets(sessionId: string | null): void {
-    for (const socket of this.ctx.getWebSockets(socketTag(sessionId))) closeSocket(socket);
+    const tag = socketTag(sessionId);
+    this.#ended.add(tag);
+    for (const socket of this.ctx.getWebSockets(tag)) closeSocket(socket);
   }
 
   #greet(socket: WebSocket): Promise<void> {
@@ -199,7 +212,7 @@ export class WorkspaceObject extends DurableObject<Env> {
   override async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (openSockets([socket], Date.now()).length === 0) return;
     // A client that asks this often is broken; it may connect again.
-    if (!this.#admit()) return socket.close(1008, TOO_MANY);
+    if (!this.#admit("user")) return socket.close(1008, TOO_MANY);
     const message = decodeMessage(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
     if (message._tag === "Failure") {
       socket.send(text({ type: "error", error: invalidInput(message.failure) }));

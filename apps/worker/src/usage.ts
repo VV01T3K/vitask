@@ -51,6 +51,21 @@ export function sharedBudget(db: D1Database, dailyTokens: number): typeof Shared
   };
 }
 
+/**
+ * Deletes the agents' apps that introduced themselves over a day ago and that no user allows now. One that still has its
+ * old registration introduces itself again.
+ */
+export async function deleteUnusedClients(db: D1Database, now: number): Promise<void> {
+  await db
+    .prepare(
+      `DELETE FROM oauthClient WHERE createdAt < ? AND NOT EXISTS
+       (SELECT 1 FROM oauthConsent WHERE oauthConsent.clientId = oauthClient.clientId)`,
+    )
+    // How Better Auth writes dates.
+    .bind(new Date(now - DAY_MS).toISOString())
+    .run();
+}
+
 /** Whether this visitor's address may open another workspace. Without an address, as in development, it may. */
 export async function mayOpenWorkspace(
   request: Request,
@@ -69,6 +84,7 @@ export async function mayOpenWorkspace(
       .prepare("DELETE FROM usage WHERE period < ?")
       .bind(now - DAY_MS)
       .run(),
+    deleteUnusedClients(db, now),
   ]);
   return allowed;
 }

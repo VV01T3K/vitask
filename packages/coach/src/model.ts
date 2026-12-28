@@ -21,6 +21,7 @@ export type Answer = {
   readonly costUsd: number | null;
 };
 
+/** `message` is for everyone; what the provider wrote goes to the server log only. */
 export class ModelError extends Data.TaggedError("ModelError")<{ readonly message: string }> {}
 
 /** A language model at one provider. */
@@ -35,13 +36,29 @@ export class Models extends Context.Service<Models, readonly LanguageModel[]>()(
   "@vitask/coach/Models",
 ) {}
 
-/** Groq names the deployer's account (`org_...`) in its error bodies. */
-const ACCOUNT_ID = /\borg_[A-Za-z0-9]+/g;
-
-/** Provider error text that visitors, logs and reports may see: the reason, without the deployer's account id. */
-export function redactAccount(text: string): string {
-  return text.replace(ACCOUNT_ID, "org_[redacted]");
-}
+/**
+ * Sends a request to a provider. When it fails, visitors learn only the status: the provider's own words may name the
+ * deployer's account, or even quote the key. They go to the server log, without the key.
+ */
+export const askProvider = <A>(
+  { name, key }: { readonly name: string; readonly key: string },
+  send: (signal: AbortSignal) => Promise<A>,
+): Effect.Effect<A, ModelError> =>
+  Effect.tryPromise({ try: send, catch: (error) => error }).pipe(
+    Effect.catch((error) => {
+      const text = error instanceof Error ? error.message : String(error);
+      const reason = key ? text.replaceAll(key, "[key]") : text;
+      const status = (error as { status?: unknown } | null)?.status;
+      const message =
+        typeof status === "number"
+          ? `The provider answered with error ${status}.`
+          : "The provider gave no usable answer.";
+      return Effect.andThen(
+        Effect.logWarning(`The AI provider ${name} failed: ${reason}`),
+        Effect.fail(new ModelError({ message })),
+      );
+    }),
+  );
 
 /** In USD per million tokens. */
 type Price = { readonly input: number; readonly output: number };
@@ -73,26 +90,22 @@ export const compatible = (provider: Provider): LanguageModel => {
     name: provider.model,
     ask: Effect.fn("Model.ask")(function* (question) {
       let finish: Finish | undefined;
-      const { text } = yield* Effect.tryPromise({
-        try: (signal) => {
-          const abortController = new AbortController();
-          signal.addEventListener("abort", () => abortController.abort(signal.reason));
-          return chat({
-            adapter,
-            systemPrompts: [question.system],
-            messages: [{ role: "user", content: question.prompt }],
-            // Only names the run in TanStack's events; nothing is kept between questions.
-            threadId: crypto.randomUUID(),
-            modelOptions: { max_tokens: question.maxTokens },
-            stream: false,
-            abortController,
-            middleware: [{ name: "usage", onFinish: (_, info) => void (finish = info) }],
-          });
-        },
-        catch: (error) =>
-          new ModelError({
-            message: redactAccount(error instanceof Error ? error.message : String(error)),
-          }),
+      const { text } = yield* askProvider(provider, (signal) => {
+        const abortController = new AbortController();
+        signal.addEventListener("abort", () => abortController.abort(signal.reason));
+        return chat({
+          adapter,
+          systemPrompts: [question.system],
+          messages: [{ role: "user", content: question.prompt }],
+          // Only names the run in TanStack's events; nothing is kept between questions.
+          threadId: crypto.randomUUID(),
+          modelOptions: { max_tokens: question.maxTokens },
+          stream: false,
+          abortController,
+          middleware: [{ name: "usage", onFinish: (_, info) => void (finish = info) }],
+          // It would log the provider's errors as they are.
+          debug: false,
+        });
       });
       const usage = tokens(finish, question, text);
       return {

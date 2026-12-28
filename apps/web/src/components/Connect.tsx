@@ -1,7 +1,9 @@
 // The two pages an agent's app sends the user to (see `mcp` in the Worker's auth.ts): sign in, then allow the agent.
+import { agentName } from "@vitask/protocol";
 import { Check, KeyRound, Loader2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { destination } from "../lib/destination.ts";
 import { linkHandler } from "../lib/router.ts";
 import { authClient } from "../state/auth.ts";
 import { MenuButton } from "./AccountMenu.tsx";
@@ -109,16 +111,6 @@ export function ConnectSignIn() {
   );
 }
 
-const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/** Where the answer goes. Unlike the name, which the app chose itself, this says who is really asking. */
-function destination(redirectUri: string | null): string | null {
-  if (!redirectUri || !URL.canParse(redirectUri)) return null;
-  const { protocol, hostname } = new URL(redirectUri);
-  if (LOCAL.has(hostname)) return "an app on this computer";
-  return protocol === "https:" ? hostname : `the app that opens ${protocol} links`;
-}
-
 export function Connect() {
   const query = request();
   const clientId = query.get("client_id");
@@ -133,7 +125,7 @@ export function Connect() {
       .publicClient({ query: { client_id: clientId } })
       .then(({ data, error: refused }) => {
         if (refused) setFailure("This request is no longer valid. Connect again from your AI app.");
-        else setName(data.client_name?.trim().slice(0, 60) || "An agent");
+        else setName(agentName(data.client_name));
       })
       .catch(() => setFailure("Could not reach the server. Reload the page to try again."));
   }, [clientId]);

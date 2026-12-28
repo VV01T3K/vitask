@@ -8,8 +8,11 @@ const ID_PATTERN = /^[0-9a-f]{32}$/;
  * session reaches it: the anonymous cookie that named it stops working.
  */
 export interface Accounts {
-  /** The session of this request and the workspace its account owns, if anyone is signed in. */
-  session(request: Request): Promise<AccountSession | undefined>;
+  /**
+   * The session of this request and the workspace its account owns, if anyone is signed in. With `fresh` it is read
+   * from the database instead of the signed copy in a cookie, which outlives a session that was ended elsewhere.
+   */
+  session(request: Request, fresh: boolean): Promise<AccountSession | undefined>;
   /** Whether some account owns the workspace. */
   owns(workspaceId: string): Promise<boolean>;
 }
@@ -114,9 +117,9 @@ export async function resolveIdentity(
   request: Request,
   secret: string,
   accounts: Accounts,
-  options: { mint: boolean; secure: boolean },
+  options: { mint: boolean; secure: boolean; fresh: boolean },
 ): Promise<Identity | undefined> {
-  const session = await accounts.session(request);
+  const session = await accounts.session(request, options.fresh);
   if (session) return { workspaceId: session.workspaceId, session };
   const anonymous = await anonymousWorkspace(request.headers.get("Cookie"), secret, accounts);
   if (anonymous) return { workspaceId: anonymous };

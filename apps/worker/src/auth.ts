@@ -162,6 +162,8 @@ export function authOptions(
         // Also what creates accounts, each with a workspace of its own (see `mayOpenWorkspace` in usage.ts).
         "/passkey/verify-registration": { window: 60 * 60, max: 20 },
         "/passkey/*": { window: 60, max: 20 },
+        // Each one is a row that anyone can make; an app registers once.
+        "/oauth2/register": { window: 60 * 60, max: 20 },
       },
     },
     advanced: {
@@ -184,11 +186,11 @@ export function createAuth(
 
 export function accountsFor(auth: Auth): Accounts {
   return {
-    async session(request) {
+    async session(request, fresh) {
       // Read only: refreshing the session and its cookies is the auth handler's job (the client calls it).
       const found = await auth.api.getSession({
         headers: request.headers,
-        query: { disableRefresh: true },
+        query: { disableRefresh: true, disableCookieCache: fresh },
       });
       if (!found) return undefined;
       const { session, user } = found;

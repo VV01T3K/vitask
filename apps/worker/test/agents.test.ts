@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
 import {
@@ -19,6 +19,7 @@ import { type Auth, authOptions } from "../src/auth.ts";
 import { MIGRATIONS } from "../src/d1-migrations.ts";
 import { handleMcp } from "../src/mcp.ts";
 import { type ToolName, TOOLS } from "../src/tools.ts";
+import { deleteUnusedClients } from "../src/usage.ts";
 
 const APP = "https://app.test";
 const CALLBACK = "http://127.0.0.1:4111/callback";
@@ -287,6 +288,35 @@ describe("connecting an agent", () => {
     await expect(client.callTool({ name: "get_workspace" })).rejects.toThrow();
     expect(app.authorizationUrl).toBeDefined(); // it has to ask again
     expect(await connectedAgent(auth, userId, clientId)).toBeUndefined();
+  });
+
+  it("shows what an agent calls itself without tricks, and where its access goes", async () => {
+    await signedIn(new App("\u202eedualC\n"), cookie);
+    expect(await listAgents(auth, userId)).toContainEqual(
+      expect.objectContaining({ name: "edualC", redirectUris: [CALLBACK] }),
+    );
+  });
+
+  it("forgets the apps that nobody allows, after a day", async () => {
+    await connect(new App("Passing by"));
+    const names = () =>
+      db
+        .prepare("SELECT name FROM oauthClient")
+        .all()
+        .map((row) => row["name"]);
+    const d1 = {
+      prepare: (sql: string) => ({
+        bind: (...values: SQLInputValue[]) => ({
+          run: async () => db.prepare(sql).run(...values),
+        }),
+      }),
+    } as unknown as D1Database;
+    const DAY = 24 * 60 * 60_000;
+    await deleteUnusedClients(d1, Date.now() + DAY - 60_000);
+    expect(names()).toContain("Passing by");
+    await deleteUnusedClients(d1, Date.now() + DAY + 60_000);
+    expect(names()).not.toContain("Passing by");
+    expect(names()).toContain("Claude");
   });
 
   it("does not turn a session into a token", async () => {

@@ -170,10 +170,17 @@ export type AgentChange = typeof AgentChange.Type;
 /** An agent the user has let into their workspace. */
 export const ConnectedAgent = Schema.Struct({
   id: Schema.String,
+  /** What it calls itself; nobody checked it. */
   name: Schema.String,
+  /** Where its app may receive access, which says who it really is. */
+  redirectUris: Schema.Array(Schema.String),
   connectedAt: Timestamp,
 });
 export type ConnectedAgent = typeof ConnectedAgent.Type;
+
+/** An agent's own name for itself, short and without characters that hide or reorder text. */
+export const agentName = (name: string | null | undefined) =>
+  name?.replace(/\p{C}/gu, "").trim().slice(0, 60) || "An agent";
 
 /** What a model request was for. */
 export const Trigger = Schema.Literals(["hype", "nudge", "wrapup", "size"]);
