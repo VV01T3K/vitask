@@ -43,7 +43,7 @@ export function ConnectionBadge() {
           <button
             aria-label="Retry now"
             className="text-vitask-accent underline-offset-2 hover:underline max-sm:p-1.5"
-            onClick={() => socket.retryNow()}
+            onClick={() => socket.checkNow()}
             type="button"
           >
             <span className="max-sm:hidden">retry now</span>

@@ -25,6 +25,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Schema from "effect/Schema";
 
 import { layerApi } from "./api.ts";
+import { applyMigrations } from "./d1-migrations.ts";
 import { type Env, workspaceSettings } from "./env.ts";
 import { Expiry } from "./expiry.ts";
 import { apiError } from "./http.ts";
@@ -115,6 +116,8 @@ export class WorkspaceObject extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    // After an update an alarm may come before the first request, which has the Worker do this.
+    if (this.env.D1_MIGRATIONS === "apply") await applyMigrations(this.env.DB);
     const now = Date.now();
     const open = openSockets(this.ctx.getWebSockets(), now).length > 0;
     if (await this.#expiry.isOver(now, open)) return this.#deleteWorkspace();
@@ -195,10 +198,12 @@ export class WorkspaceObject extends DurableObject<Env> {
   }
 
   #greet(socket: WebSocket): Promise<void> {
+    const workspaceId = this.ctx.id.name;
+    if (workspaceId === undefined) throw new Error("The workspace object does not know its name");
     return this.#coach.runtime.runPromise(
       Coach.use((coach) =>
         coach.withSnapshot((snapshot) =>
-          socket.send(text({ type: "hello", protocol: PROTOCOL_VERSION, snapshot })),
+          socket.send(text({ type: "hello", protocol: PROTOCOL_VERSION, workspaceId, snapshot })),
         ),
       ),
     );

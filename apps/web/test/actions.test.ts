@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createActions } from "../src/state/actions.ts";
-import { type http, RequestFailed } from "../src/state/api.ts";
+import { type request, RequestFailed } from "../src/state/api.ts";
 import { createStore } from "../src/state/store.ts";
 import type { UiError } from "../src/state/types.ts";
 import { viewTasks } from "../src/state/view.ts";
@@ -17,7 +17,7 @@ function setup(respond: (method: string, path: string, body: unknown) => unknown
     const data = await respond(method, path, body);
     if (data instanceof RequestFailed) throw data;
     return data;
-  }) as unknown as typeof http;
+  }) as unknown as typeof request;
   let id = 0;
   const actions = createActions({
     store,
@@ -72,6 +72,34 @@ describe("actions", () => {
     expect(viewTasks(store.getState()).at(-1)).toMatchObject({ id, status: "done" });
     expect(notified).toEqual([]);
   });
+
+  it("adds a step only once its task is saved", async () => {
+    const calls: { body: unknown; answer: (value: unknown) => void }[] = [];
+    const { store, actions } = setup(
+      (_method, _path, body) => new Promise((answer) => calls.push({ body, answer })),
+    );
+    const parent = actions.addTask({ title: "Trip" });
+    const { id } = viewTasks(store.getState()).at(-1)!;
+    const step = actions.addTask({ title: "Book", parentId: id });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toHaveLength(1);
+    calls[0]!.answer(task({ id, title: "Trip" }));
+    await parent;
+    expect(calls[1]!.body).toMatchObject({ title: "Book", parentId: id });
+    calls[1]!.answer(task({ id: "s1", title: "Book", parentId: id }));
+    expect(await step).toBeNull();
+  });
+
+  it("wraps up even when an earlier request gets no answer", async () => {
+    const paths: string[] = [];
+    const { actions } = setup((_method, path) => {
+      paths.push(path);
+      return path.endsWith("/complete") ? new Promise(() => {}) : session();
+    });
+    void actions.completeTask("t1");
+    expect(await actions.endSession()).toBeNull();
+    expect(paths).toEqual(["/api/tasks/t1/complete", "/api/session/end"]);
+  }, 10_000);
 
   it("sends the writes to one task in the order they were made", async () => {
     const calls: { path: string; answer: (value: unknown) => void }[] = [];

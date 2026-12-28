@@ -1,4 +1,4 @@
-import { ApiError } from "@vitask/protocol";
+import { ApiError, WORKSPACE_HEADER } from "@vitask/protocol";
 import * as Schema from "effect/Schema";
 
 import type { UiError } from "./types.ts";
@@ -18,25 +18,56 @@ export function toUiError(error: unknown): UiError {
 
 const decodeApiError = Schema.decodeUnknownResult(ApiError);
 
+/** Without an answer for this long a request has failed, so that it does not hold up the ones waiting for it. */
+const ANSWER_WITHIN_MS = 15_000;
+
+export type Workspace = {
+  /** The one the page shows, once that is known. */
+  readonly id: () => string | null;
+  /** The browser's cookies no longer lead to it. */
+  readonly onLost: () => void;
+};
+
+/** `request` for one page: every request says which workspace it is meant for. */
+export const createHttp =
+  ({ id, onLost }: Workspace): typeof request =>
+  async (method, path, schema, body, options) => {
+    const workspaceId = id();
+    const headers: Record<string, string> =
+      workspaceId === null ? {} : { [WORKSPACE_HEADER]: workspaceId };
+    try {
+      return await request(method, path, schema, body, { ...options, headers });
+    } catch (error) {
+      if (workspaceId !== null && toUiError(error).code === "unauthorized") onLost();
+      throw error;
+    }
+  };
+
 /** JSON over HTTP to the Worker; answers are validated, errors become `RequestFailed` with a `UiError`. */
-export async function http<T>(
+export async function request<T>(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   schema: Schema.ConstraintDecoder<T>,
   body?: unknown,
+  options: { withinMs?: number; headers?: Record<string, string> } = {},
 ): Promise<T> {
   let response: Response;
+  let text: string;
   try {
     response = await fetch(path, {
       method,
       credentials: "same-origin",
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers: {
+        ...options.headers,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      signal: AbortSignal.timeout(options.withinMs ?? ANSWER_WITHIN_MS),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    text = await response.text();
   } catch {
     throw new RequestFailed({ code: "network", message: "Could not reach the server." });
   }
-  const text = await response.text();
   let json: unknown;
   try {
     if (text !== "") json = JSON.parse(text);

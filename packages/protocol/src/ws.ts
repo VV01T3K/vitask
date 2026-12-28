@@ -47,7 +47,12 @@ export type ServerEvent = typeof ServerEvent.Type;
 
 export const ServerMessage = Schema.Union([
   ...events,
-  message("hello", { protocol: Schema.Literal(PROTOCOL_VERSION), snapshot: Snapshot }),
+  message("hello", {
+    protocol: Schema.Literal(PROTOCOL_VERSION),
+    /** For `WORKSPACE_HEADER`. */
+    workspaceId: Schema.String,
+    snapshot: Snapshot,
+  }),
   /** The server could not read a client message. */
   message("error", { error: ApiError.fields.error }),
   message("pong", {}),
@@ -60,3 +65,9 @@ export type ClientMessage = typeof ClientMessage.Type;
 
 /** WebSocket path; clients pass `?protocol=<PROTOCOL_VERSION>` and the server refuses other versions. */
 export const WS_PATH = "/api/ws";
+
+/**
+ * The workspace that a request is meant for. Which one it reaches follows from the cookies, and those change under an
+ * open page when a sign-in ends or another tab signs in. The Worker then refuses, instead of using the wrong one.
+ */
+export const WORKSPACE_HEADER = "X-Vitask-Workspace";

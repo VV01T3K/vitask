@@ -442,6 +442,11 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     });
 
     /** The coach guesses how long a new task takes, unless its estimate is given. */
+    const insertTask = Effect.fnUntraced(function* (task: Task) {
+      yield* store.insertTask(task);
+      if (decider && task.estimateMinutes === null) yield* store.claimSize(task.id, task.createdAt);
+    });
+
     const createTask = Effect.fn("Coach.createTask")(function* (input: CreateTaskBody) {
       const { task, isNew, noted } = yield* transaction(
         Effect.gen(function* () {
@@ -449,9 +454,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
           const existing = tasks.find((other) => other.id === input.id);
           if (existing) return { task: existing, isNew: false };
           const created = yield* newTask(tasks, input);
-          yield* store.insertTask(created);
-          if (decider && created.estimateMinutes === null)
-            yield* store.claimSize(created.id, created.createdAt);
+          yield* insertTask(created);
           const change = yield* note("task.created", created.title, {
             tasks: [{ before: null, after: created }],
           });
@@ -472,7 +475,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
           const added: Task[] = [];
           const add = Effect.fnUntraced(function* (input: CreateTaskBody) {
             const task = yield* newTask(tasks, input);
-            yield* store.insertTask(task);
+            yield* insertTask(task);
             tasks.push(task);
             added.push(task);
             return task;
@@ -494,6 +497,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         discard: true,
       });
       yield* publishNote(noted);
+      yield* kick;
       return created;
     });
 

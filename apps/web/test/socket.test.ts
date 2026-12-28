@@ -58,12 +58,14 @@ let actions: Action[];
 let clock: Clock;
 let online: boolean;
 let live: LiveSocket;
+let told: string[];
 
 beforeEach(() => {
   sockets = [];
   actions = [];
   clock = new Clock();
   online = true;
+  told = [];
   live = new LiveSocket("ws://test/api/ws?protocol=3", (action) => actions.push(action), {
     createSocket: () => {
       const socket = new FakeSocket();
@@ -75,12 +77,14 @@ beforeEach(() => {
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
     isOnline: () => online,
+    onRefused: () => void told.push("refused"),
+    onOtherWorkspace: () => void told.push("other workspace"),
   });
 });
 
 const statuses = () =>
   actions.flatMap((a) => (a.type === "connection" ? [a.connection.status] : []));
-const hello = { type: "hello", protocol: 3, snapshot: snapshot() };
+const hello = { type: "hello", protocol: 3, workspaceId: "w1", snapshot: snapshot() };
 
 describe("LiveSocket", () => {
   it("backs off exponentially with jitter, capped at 30 s", () => {
@@ -131,7 +135,7 @@ describe("LiveSocket", () => {
     clock.advance(60_000);
     expect(sockets).toHaveLength(1);
     online = true;
-    live.retryNow();
+    live.checkNow();
     expect(sockets).toHaveLength(2);
   });
 
@@ -143,6 +147,51 @@ describe("LiveSocket", () => {
     clock.advance(10_000);
     expect(sockets[0]!.readyState).toBe(3);
     expect(statuses().at(-1)).toBe("reconnecting");
+  });
+
+  it("does not wait for the browser to give up on a dead connection", () => {
+    live.start();
+    const [dead] = sockets;
+    dead!.open();
+    dead!.close = () => {}; // the close event comes much later
+    clock.advance(35_000);
+    expect(statuses().at(-1)).toBe("reconnecting");
+    clock.advance(500);
+    sockets[1]!.open();
+    dead!.onclose?.();
+    expect(statuses().at(-1)).toBe("open");
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("checks soon after the tab is back whether the connection is alive", () => {
+    live.start();
+    sockets[0]!.open();
+    live.checkNow();
+    expect(sockets[0]!.sent).toEqual([{ type: "ping" }]);
+    sockets[0]!.receive({ type: "pong" });
+    clock.advance(3_000);
+    expect(statuses().at(-1)).toBe("open");
+    live.checkNow();
+    clock.advance(3_000);
+    expect(statuses().at(-1)).toBe("reconnecting");
+  });
+
+  it("notices when it is not let in, and when it gets another workspace", () => {
+    live.start();
+    sockets[0]!.open();
+    sockets[0]!.receive(hello);
+    expect(live.workspaceId).toBe("w1");
+    sockets[0]!.close();
+    expect(told).toEqual([]);
+    clock.advance(500);
+    sockets[1]!.close();
+    expect(told).toEqual(["refused"]);
+    clock.advance(1_000);
+    sockets[2]!.open();
+    sockets[2]!.receive({ ...hello, workspaceId: "w2" });
+    expect(told).toEqual(["refused", "other workspace"]);
+    expect(live.workspaceId).toBe("w1");
+    expect(actions.filter((a) => a.type === "snapshot")).toHaveLength(1);
   });
 
   it("stop closes for good", () => {

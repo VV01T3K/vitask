@@ -1,4 +1,9 @@
-import { type ConnectedAgentsResponse, PROTOCOL_VERSION, WS_PATH } from "@vitask/protocol";
+import {
+  type ConnectedAgentsResponse,
+  PROTOCOL_VERSION,
+  WORKSPACE_HEADER,
+  WS_PATH,
+} from "@vitask/protocol";
 import * as Effect from "effect/Effect";
 
 import { agentFile, isAgentFile } from "./agent-files.ts";
@@ -21,6 +26,8 @@ const REGISTER_PATH = `${AUTH_PATH}/oauth2/register`;
 /** Better Auth sets no limit, and stores much of what it gets. */
 const MAX_AUTH_BODY = 16 * 1024;
 const AGENTS_PATH = "/api/agents";
+/** What the web app loads first, and so where a new visitor gets a workspace. */
+const SNAPSHOT_PATH = "/api/snapshot";
 const MCP_PATH = "/mcp";
 /** Where agents' apps look up how to sign in. */
 const DISCOVERY_PATH = "/.well-known/";
@@ -100,7 +107,7 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
 
   const identity = yield* Effect.promise(() =>
     resolveIdentity(request, settings.cookieSecret, accountsFor(auth), {
-      mint: !upgrade,
+      mint: request.method === "GET" && pathname === SNAPSHOT_PATH,
       // A connection lasts as long as its session, so that must not have ended already.
       fresh: upgrade,
       secure: settings.appUrl.startsWith("https:"),
@@ -109,8 +116,12 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
   if (!identity)
     return apiError("unauthorized", "Load /api/snapshot first to get a workspace cookie");
 
+  const meant = request.headers.get(WORKSPACE_HEADER);
+  if (meant !== null && meant !== identity.workspaceId)
+    return apiError("unauthorized", "This browser now uses another workspace. Reload the page.");
+
   if (
-    identity.setCookie &&
+    identity.isNew &&
     !(yield* Effect.promise(() => mayOpenWorkspace(request, env.DB, Date.now())))
   )
     return apiError(
@@ -136,7 +147,7 @@ const answer = (request: Request, env: Env) =>
     Effect.catchDefect((defect) =>
       Effect.as(
         Effect.logError("The request failed", defect),
-        apiError("internal", "Something went wrong."),
+        apiError("internal", "Something went wrong on the server. Try again."),
       ),
     ),
     Effect.map((response) => withSecurityHeaders(response, env.BETTER_AUTH_URL)),

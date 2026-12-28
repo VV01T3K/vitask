@@ -57,10 +57,15 @@ export function ErrorText({ children }: { children: ReactNode }) {
   );
 }
 
+/** Where the toasts are drawn. Only what is inside an open modal can be used, so the modal takes this along. */
+export const toastHost = document.createElement("div");
+document.body.append(toastHost);
+
 /** Without `closedby` (Safari), a click outside is told by where the pointer goes down and up again. */
 const CLOSED_BY =
   typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
-const isOutside = ({ currentTarget, clientX: x, clientY: y }: React.PointerEvent) => {
+const isOutside = ({ target, currentTarget, clientX: x, clientY: y }: React.PointerEvent) => {
+  if (target !== currentTarget) return false;
   const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
   return x < left || x > right || y < top || y > bottom;
 };
@@ -88,8 +93,13 @@ export function Modal({
   // Before the browser removes the element, which would not give the focus back.
   useLayoutEffect(() => {
     const dialog = ref.current;
+    const before = toastHost.parentElement;
     dialog?.showModal();
-    return () => dialog?.close();
+    dialog?.append(toastHost);
+    return () => {
+      before?.append(toastHost);
+      dialog?.close();
+    };
   }, []);
   return (
     <dialog

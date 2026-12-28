@@ -95,7 +95,11 @@ const AiProviders = Schema.fromJsonString(
 );
 
 const Groq = Config.all({
-  key: secret("GROQ_API_KEY"),
+  key: secret("GROQ_API_KEY").pipe(
+    Config.orElse(() =>
+      Config.fail(new ConfigProvider.SourceError({ message: "Set AI_PROVIDERS or GROQ_API_KEY" })),
+    ),
+  ),
   model: Config.String("COACH_MODEL").pipe(Config.withDefault(DEFAULT_MODEL)),
   url: Config.String("GROQ_BASE_URL").pipe(Config.withDefault("")),
 }).pipe(Config.map((options) => [groq(options)]));

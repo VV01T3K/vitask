@@ -27,7 +27,9 @@ model, the WebSocket protocol, identity, and the decisions behind them.
      request's own or listed in `ALLOWED_ORIGINS` (`originAllowed` in `src/http.ts`);
    - resolves the workspace (`resolveIdentity` in `src/identity.ts`): the signed-in account's `workspaceId`, else the
      anonymous workspace named by the signed `vitask_ws` cookie, else a newly minted one with a `Set-Cookie`.
-     WebSocket upgrades never mint: the client loads `/api/snapshot` first;
+     Only `GET /api/snapshot`, which the web app loads first, mints;
+   - refuses a request meant for another workspace (`X-Vitask-Workspace`): the cookies can change under an open page. The
+     page learns its workspace from the WebSocket's `hello`, and reloads when it is refused or greeted with another one;
    - forwards the request to the `WorkspaceObject` of that name. A WebSocket upgrade also says what let it in (`admit` in
      `src/sockets.ts`), and the object closes the connection when that ends: the session is signed out or expires, or an
      account takes over an anonymous workspace.
@@ -155,7 +157,7 @@ History does not grow forever (`store.ts`): a workspace keeps the last 200 chang
 D1 (`apps/worker/migrations/`) holds the counters in `usage` and Better Auth's `user` (with `workspaceId`), `session`, `account`,
 `verification`, `passkey` and `rateLimit` tables, and those of the sign-in for agents: `jwks`, `oauthClient`,
 `oauthConsent`, the tokens and their companions. Alchemy applies its migrations, on Cloudflare and in development.
-workerd alone has no way to, so in the self-hosting container the Worker does it before its first request
+workerd alone has no way to, so in the self-hosting container the Worker does it before its first request or alarm
 (`src/d1-migrations.ts`, `D1_MIGRATIONS=apply`).
 
 ## WebSocket protocol
@@ -177,7 +179,7 @@ Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server 
 ## Identity and accounts
 
 - **Anonymous**: the `vitask_ws` cookie holds `workspaceId.HMAC(COOKIE_SECRET, "workspace:" + workspaceId)`. No
-  server row. `HttpOnly`, `SameSite=Lax`, one year, `Secure` when `BETTER_AUTH_URL` is https.
+  server row. `HttpOnly`, `SameSite=Lax`, a year from the last visit, `Secure` when `BETTER_AUTH_URL` is https.
 - **Expiry** (`src/expiry.ts`): only that cookie leads to an anonymous workspace, so one that nobody has used for 90 days
   (`ANONYMOUS_WORKSPACE_DAYS`) is deleted. The object keeps the time in its storage, moves it when it is used, and has its alarm
   set no later than that. When the time comes it asks D1 whether an account owns the workspace; if one does, or a

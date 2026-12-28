@@ -5,6 +5,8 @@ import { describeError } from "../../lib/errors.ts";
 import type { UiError } from "../../state/types.ts";
 import { cx } from "../ui.tsx";
 
+type Entry = { readonly id: string; readonly text: string };
+
 /** One-line task (or step) entry; the protocol schema validates it in `onAdd`. */
 export function AddTaskInput({
   onAdd,
@@ -13,7 +15,8 @@ export function AddTaskInput({
   compact,
   autoFocus,
 }: {
-  onAdd: (title: string) => Promise<UiError | null>;
+  /** Adding again with the same id is safe when the answer to the first time got lost. */
+  onAdd: (id: string, title: string) => Promise<UiError | null>;
   placeholder: string;
   label: string;
   compact?: boolean;
@@ -22,10 +25,11 @@ export function AddTaskInput({
   const [title, setTitle] = useState("");
   const [error, setError] = useState<UiError | null>(null);
   /** What could not be saved while the user was already typing the next one. */
-  const [unsaved, setUnsaved] = useState<readonly { id: number; text: string }[]>([]);
+  const [unsaved, setUnsaved] = useState<readonly Entry[]>([]);
   const [saving, setSaving] = useState(0);
   const typed = useRef("");
-  const nextId = useRef(0);
+  /** What could not be saved and is back in the field. */
+  const returned = useRef<Entry>(null);
   const errorId = useId();
 
   function type(text: string) {
@@ -33,27 +37,31 @@ export function AddTaskInput({
     setTitle(text);
   }
 
-  async function add(text: string) {
+  async function add(entry: Entry) {
     setSaving((count) => count + 1);
-    const failure = await onAdd(text);
+    const failure = await onAdd(entry.id, entry.text);
     setSaving((count) => count - 1);
     if (!failure) return;
     setError(failure);
-    if (typed.current === "") type(text);
-    else setUnsaved((list) => [...list, { id: nextId.current++, text }]);
+    if (typed.current === "") {
+      returned.current = entry;
+      type(entry.text);
+    } else setUnsaved((list) => [...list, entry]);
   }
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
     if (title.trim() === "") return;
     type(""); // optimistic: the task shows at once, the field is ready for the next one
-    void add(title);
+    const again = returned.current?.text === title ? returned.current : null;
+    returned.current = null;
+    void add(again ?? { id: `task_${crypto.randomUUID()}`, text: title });
   }
 
-  function retry(id: number, text: string) {
-    setUnsaved((list) => list.filter((one) => one.id !== id));
+  function retry(entry: Entry) {
+    setUnsaved((list) => list.filter((one) => one !== entry));
     setError(null);
-    void add(text);
+    void add(entry);
   }
 
   return (
@@ -103,15 +111,15 @@ export function AddTaskInput({
       ) : null}
       {unsaved.length > 0 ? (
         <ul aria-label="Not saved" className="flex flex-col gap-1">
-          {unsaved.map(({ id, text }) => (
-            <li className="flex items-center gap-2 px-1 text-xs" key={id}>
+          {unsaved.map((entry) => (
+            <li className="flex items-center gap-2 px-1 text-xs" key={entry.id}>
               <span className="text-vitask-text-secondary min-w-0 flex-1 truncate">
-                Not saved: {text}
+                Not saved: {entry.text}
               </span>
               <button
-                aria-label={`Try again to add ${text}`}
+                aria-label={`Try again to add ${entry.text}`}
                 className="text-vitask-accent underline-offset-2 hover:underline"
-                onClick={() => retry(id, text)}
+                onClick={() => retry(entry)}
                 type="button"
               >
                 Try again

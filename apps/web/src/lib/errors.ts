@@ -13,8 +13,6 @@ export function describeError(error: UiError): string {
       return "Start a session first.";
     case "network":
       return error.message;
-    case "internal":
-      return "Something went wrong on the server. Try again.";
     default:
       return error.message;
   }

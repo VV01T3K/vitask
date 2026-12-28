@@ -65,7 +65,11 @@ describe("identity", () => {
       /^vitask_ws=[0-9a-f]{32}\.[\w-]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/,
     );
     expect(await verifiedWorkspace(browser.anonymous, SECRET)).toBe(minted!.workspaceId);
-    expect(await browser.visit(accounts)).toEqual({ workspaceId: minted!.workspaceId });
+    expect(minted?.isNew).toBe(true);
+    // Every visit starts the cookie's year again.
+    const { workspaceId, setCookie } = minted!;
+    expect(await browser.visit(accounts)).toEqual({ workspaceId, setCookie });
+    expect(await browser.visit(accounts, { mint: false })).toEqual({ workspaceId });
   });
 
   it("rejects tampered or foreign cookies and refuses to mint for sockets", async () => {
@@ -136,7 +140,7 @@ describe("identity", () => {
 
     // No merge: after signing out, that browser is back in its own anonymous workspace.
     elsewhere.session = "";
-    expect(await elsewhere.visit(accounts)).toEqual({ workspaceId: anonymous });
+    expect((await elsewhere.visit(accounts))?.workspaceId).toBe(anonymous);
   });
 
   it("gives a new account a fresh workspace when the visitor has none or it is already owned", async () => {

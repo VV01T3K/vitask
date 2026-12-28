@@ -114,6 +114,7 @@ try {
   const bob = new Client();
   const carol = new Client();
   const dave = new Client();
+  await dave.snapshot();
   await dave.ok("POST", "/api/tasks", { title: "Never came back" });
   const daveLeft = Date.now();
 
@@ -247,6 +248,10 @@ try {
     await refused(403, "forbidden_origin", "POST", "/api/tasks", { title: "x" }, foreign);
     await refused(400, "bad_request", "POST", "/api/tasks", { title: "", hack: true });
     await refused(400, "bad_request", "GET", "/api/ws");
+    const elsewhere = { "X-Vitask-Workspace": "another" };
+    await refused(401, "unauthorized", "POST", "/api/tasks", { title: "x" }, elsewhere);
+    const stranger = await fetch(`${base}/api/tasks`, { method: "POST", body: "{}" });
+    assert(stranger.status === 401, `a write made a new workspace: ${stranger.status}`);
     await refused(404, "not_found", "GET", "/api/nope");
     const huge = { client_name: "x".repeat(20_000), redirect_uris: ["http://127.0.0.1/"] };
     await refused(400, "bad_request", "POST", "/api/auth/oauth2/register", huge);

@@ -69,6 +69,20 @@ describe("the size of a task", () => {
     ),
   );
 
+  const forAgents = decider(answer(1, 0.9), answer(0, 0.9));
+  it(
+    "is suggested for the tasks and steps an agent adds, too",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        yield* coach.createTasks([{ title: "Trip", steps: [{ title: "Book" }] }]);
+        yield* settled;
+        expect(probe.of("task.sized").map(({ size }) => size.minutes)).toEqual([15, 5]);
+      }),
+      { decider: forAgents.decider },
+    ),
+  );
+
   const unsure = decider(answer(2, 0.3));
   it(
     "is not suggested when the model is unsure or down, and it is not asked again",
