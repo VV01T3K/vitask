@@ -412,11 +412,28 @@ try {
     await openDashboard();
     await agent.client.callTool({
       name: "add_tasks",
-      arguments: { tasks: [{ title: "Book the venue", steps: [{ title: "Compare prices" }] }] },
+      arguments: {
+        tasks: [
+          {
+            title: "Book the venue",
+            notes: "For 40 people.\nAsk about the projector.",
+            steps: [{ title: "Compare prices", notes: "Three quotes are enough." }],
+          },
+        ],
+      },
     });
     const added = authPage.getByRole("button", { name: "Mark Book the venue complete" });
     await added.waitFor({ timeout: 10_000 });
     await authPage.getByText("Added task: Book the venue and 1 more").waitFor();
+    for (const [title, line] of [
+      ["Book the venue", "Ask about the projector."],
+      ["Compare prices", "Three quotes are enough."],
+    ]) {
+      const notes = authPage.getByRole("button", { name: `Notes on ${title}` });
+      await notes.click();
+      await authPage.getByText(line).waitFor({ timeout: 3_000 });
+      if ((await notes.getAttribute("aria-expanded")) !== "true") throw new Error("not expanded");
+    }
     await sleep(400); // the toast's entrance
     await authPage.screenshot({ path: join(shots, "agent-toast.png") });
     await authPage.getByRole("button", { name: "Undo", exact: true }).click();
