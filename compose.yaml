@@ -19,6 +19,7 @@ services:
       SHARED_DAILY_TOKEN_BUDGET: ${SHARED_DAILY_TOKEN_BUDGET:-}
       MAX_SESSION_MINUTES: ${MAX_SESSION_MINUTES:-}
       MIN_TIMER_INTERVAL_SECONDS: ${MIN_TIMER_INTERVAL_SECONDS:-}
+      ANONYMOUS_WORKSPACE_DAYS: ${ANONYMOUS_WORKSPACE_DAYS:-}
     # Every workspace and account, as SQLite files.
     volumes:
       - app-data:/data

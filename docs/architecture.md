@@ -173,6 +173,10 @@ Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server 
 
 - **Anonymous**: the `vitask_ws` cookie holds `workspaceId.HMAC(COOKIE_SECRET, "workspace:" + workspaceId)`. No
   server row. `HttpOnly`, `SameSite=Lax`, one year, `Secure` when `BETTER_AUTH_URL` is https.
+- **Expiry** (`src/expiry.ts`): only that cookie leads to an anonymous workspace, so one that nobody has used for 90 days
+  (`ANONYMOUS_WORKSPACE_DAYS`) is deleted. The object keeps the time in its storage, moves it when it is used, and has its alarm
+  set no later than that. When the time comes it asks D1 whether an account owns the workspace; if one does, or a
+  browser has it open, the time starts over.
 - **Account**: a Better Auth user (passkey only) with a unique `workspaceId`. The `user.create.before` hook
   (`src/auth.ts`) is the only place that picks it: the visitor's anonymous workspace if the cookie is valid and no
   account owns it, otherwise a new id. Signing up keeps your data.
@@ -209,6 +213,7 @@ Environment variables, read and checked in `apps/worker/src/env.ts`. An empty on
 | `SHARED_DAILY_TOKEN_BUDGET`           | 200000                  | AI tokens for all workspaces together per UTC day                                           |
 | `MAX_SESSION_MINUTES`                 | 240                     | Sessions end by themselves after this                                                       |
 | `MIN_TIMER_INTERVAL_SECONDS`          | 60                      | Shortest interval a care timer can be given; the built-in ones start at 20 and 60 minutes   |
+| `ANONYMOUS_WORKSPACE_DAYS`            | 90                      | A workspace without an account is deleted after this long without use                       |
 | `ALLOWED_ORIGINS`                     | empty                   | Extra origins allowed to call the API (not in the container)                                |
 | `GROQ_BASE_URL`                       | empty                   | Another address for Groq's API; the tests' stand-in uses it                                 |
 

@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import * as Effect from "effect/Effect";
 
-import { coaching, type Env } from "../src/env.ts";
+import { type Env, workspaceSettings } from "../src/env.ts";
 
 const models = (settings: Partial<Env>) =>
   Effect.runPromise(
-    coaching(settings as Env).pipe(
+    workspaceSettings(settings as Env).pipe(
       Effect.map(({ models }) => models.map(({ provider, name }) => `${provider}: ${name}`)),
       Effect.catch((error) => Effect.succeed(error.message)),
     ),
@@ -45,4 +45,21 @@ describe("the models in the settings", () => {
       expect(message).not.toContain("sk-secret");
     }
   });
+});
+
+it("a workspace cannot be told to last no time at all", async () => {
+  const lifetime = (days?: string) =>
+    Effect.runPromise(
+      workspaceSettings({
+        GROQ_API_KEY: "k",
+        ...(days === undefined ? {} : { ANONYMOUS_WORKSPACE_DAYS: days }),
+      } as Env).pipe(
+        Effect.map(({ lifetimeMs }) => lifetimeMs),
+        Effect.catch(() => Effect.succeed("refused")),
+      ),
+    );
+  const day = 24 * 60 * 60_000;
+  expect(await lifetime()).toBe(90 * day);
+  expect(await lifetime("0.5")).toBe(day / 2);
+  for (const wrong of ["0", "-1", "soon"]) expect(await lifetime(wrong)).toBe("refused");
 });

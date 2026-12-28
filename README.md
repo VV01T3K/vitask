@@ -26,7 +26,7 @@ The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
 ![AI activity drawer with the turn log](docs/screenshots/activity-drawer.png)
 
 You can use it without an account. A passkey account keeps your workspace across devices; signing up keeps what you
-did anonymously.
+did anonymously. A workspace without an account is deleted when nobody has used it for 90 days.
 
 ## Why it is built this way
 

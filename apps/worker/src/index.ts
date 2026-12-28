@@ -5,7 +5,7 @@ import { agentFile, isAgentFile } from "./agent-files.ts";
 import { disconnectAgent, listAgents } from "./agents.ts";
 import { accountsFor, type Auth, type AuthSettings, createAuth } from "./auth.ts";
 import { applyMigrations } from "./d1-migrations.ts";
-import { authSettings, coaching, type Env } from "./env.ts";
+import { authSettings, type Env, workspaceSettings } from "./env.ts";
 import { apiError, originAllowed, withSecurityHeaders } from "./http.ts";
 import { resolveIdentity } from "./identity.ts";
 import { handleMcp } from "./mcp.ts";
@@ -32,7 +32,7 @@ const openApp = Effect.fnUntraced(function* (env: Env) {
   if (open) return open;
   const settings = yield* authSettings(env);
   // The workspace object needs these; checked here, so that a missing key is reported instead of breaking the object.
-  yield* coaching(env);
+  yield* workspaceSettings(env);
   const auth = yield* Effect.promise(async () => {
     if (env.D1_MIGRATIONS === "apply") await applyMigrations(env.DB);
     const created = createAuth(settings, env.DB, (workspaceId, sessionId) =>

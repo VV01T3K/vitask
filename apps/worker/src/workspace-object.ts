@@ -15,7 +15,8 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Schema from "effect/Schema";
 
 import { layerApi } from "./api.ts";
-import { coaching, type Env } from "./env.ts";
+import { type Env, workspaceSettings } from "./env.ts";
+import { Expiry } from "./expiry.ts";
 import { apiError } from "./http.ts";
 import { admission, closeSocket, openSockets, socketTag } from "./sockets.ts";
 import { type ToolName, TOOLS } from "./tools.ts";
@@ -28,43 +29,35 @@ const REQUESTS_PER_MINUTE = 300;
 const MAX_SOCKETS = 30;
 const TOO_MANY = "Too many requests. Wait a minute and try again.";
 
+type OpenCoach = {
+  readonly runtime: ManagedRuntime.ManagedRuntime<Coach, unknown>;
+  readonly api: {
+    readonly handler: (request: Request) => Promise<Response>;
+    readonly dispose: () => Promise<void>;
+  };
+};
+
 /**
  * One user's agent: a `Coach` on this object's own SQLite database, with the object's alarm as its clock and the open
  * WebSockets as its audience. Everything durable is in the database, so the object can be evicted at any moment.
  */
 export class WorkspaceObject extends DurableObject<Env> {
-  readonly #runtime: ManagedRuntime.ManagedRuntime<Coach, unknown>;
-  readonly #api: (request: Request) => Promise<Response>;
+  readonly #settings: Effect.Success<ReturnType<typeof workspaceSettings>>;
+  readonly #expiry: Expiry;
+  #coach: OpenCoach;
   // In memory: a flood keeps the object there, and one that was evicted had no flood.
   #window = { minute: 0, requests: 0 };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    const { storage } = ctx;
-    const host = Layer.mergeAll(
-      SqliteClient.layer({ db: storage.sql, storage }),
-      Layer.succeed(Alarm, {
-        set: (at) =>
-          Effect.promise(() => (at === null ? storage.deleteAlarm() : storage.setAlarm(at))),
-      }),
-      Layer.succeed(Events, { publish: (event) => Effect.sync(() => this.#broadcast(event)) }),
-      Layer.unwrap(
-        Effect.map(coaching(env), ({ settings, shared, models }) =>
-          Layer.mergeAll(
-            Layer.succeed(Settings, settings),
-            Layer.succeed(SharedBudget, shared),
-            layerModel(...models),
-          ),
-        ),
-      ),
-    );
-    const coach = Coach.layer.pipe(Layer.provide(host));
-    this.#runtime = ManagedRuntime.make(coach);
-    // One memo map, so the API and the alarm share one coach.
-    this.#api = HttpRouter.toWebHandler(layerApi.pipe(Layer.provide(coach)), {
-      memoMap: this.#runtime.memoMap,
-      disableLogger: true,
-    }).handler;
+    this.#settings = Effect.runSync(workspaceSettings(env));
+    this.#expiry = new Expiry({
+      kv: ctx.storage.kv,
+      db: env.DB,
+      id: ctx.id.name,
+      lifetimeMs: this.#settings.lifetimeMs,
+    });
+    this.#coach = this.#open();
 
     // Answers the clients' keep-alive without waking a hibernating object.
     ctx.setWebSocketAutoResponse(
@@ -74,16 +67,60 @@ export class WorkspaceObject extends DurableObject<Env> {
       ),
     );
     // Nothing is delivered until the workspace is open; if it cannot open, the next event starts a new object.
-    void ctx.blockConcurrencyWhile(() => this.#runtime.context());
+    void ctx.blockConcurrencyWhile(() => this.#coach.runtime.context());
   }
 
-  override alarm(): Promise<void> {
-    return this.#runtime.runPromise(Effect.flatMap(Coach, (coach) => coach.wake));
+  /** The coach on this object's database, which it opens, or makes, when it is first used. */
+  #open(): OpenCoach {
+    const { storage } = this.ctx;
+    const { settings, shared, models } = this.#settings;
+    const host = Layer.mergeAll(
+      SqliteClient.layer({ db: storage.sql, storage }),
+      Layer.succeed(Alarm, {
+        // The object has one alarm, so it is also what ends the workspace.
+        set: (at) =>
+          Effect.promise(() =>
+            storage.setAlarm(Math.min(at ?? Infinity, this.#expiry.at(Date.now()))),
+          ),
+      }),
+      Layer.succeed(Events, { publish: (event) => Effect.sync(() => this.#broadcast(event)) }),
+      Layer.succeed(Settings, settings),
+      Layer.succeed(SharedBudget, shared),
+      layerModel(...models),
+    );
+    const coach = Coach.layer.pipe(Layer.provide(host));
+    const runtime = ManagedRuntime.make(coach);
+    // One memo map, so the API and the alarm share one coach.
+    const api = HttpRouter.toWebHandler(layerApi.pipe(Layer.provide(coach)), {
+      memoMap: runtime.memoMap,
+      disableLogger: true,
+    });
+    return { runtime, api };
   }
 
-  /** Counts a request; false when this workspace has had too many in this minute. */
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    const open = openSockets(this.ctx.getWebSockets(), now).length > 0;
+    if (await this.#expiry.isOver(now, open)) return this.#deleteWorkspace();
+    await this.#coach.runtime.runPromise(Effect.flatMap(Coach, (coach) => coach.wake));
+  }
+
+  /** Leaves nothing behind. Whoever still has the cookie finds a new workspace. */
+  async #deleteWorkspace(): Promise<void> {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      await this.#coach.api.dispose();
+      await this.#coach.runtime.dispose();
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      this.#coach = this.#open();
+    });
+  }
+
+  /** Counts a request, which is also a sign of use; false when this workspace has had too many in this minute. */
   #admit(): boolean {
-    const minute = Math.floor(Date.now() / 60_000);
+    const now = Date.now();
+    this.#expiry.used(now);
+    const minute = Math.floor(now / 60_000);
     if (this.#window.minute !== minute) this.#window = { minute, requests: 0 };
     return ++this.#window.requests <= REQUESTS_PER_MINUTE;
   }
@@ -92,14 +129,14 @@ export class WorkspaceObject extends DurableObject<Env> {
     if (!this.#admit()) return apiError("rate_limited", TOO_MANY);
     return request.headers.get("Upgrade")?.toLowerCase() === "websocket"
       ? this.#acceptSocket(request)
-      : this.#api(request);
+      : this.#coach.api.handler(request);
   }
 
   /** Runs a tool for one of the user's agents. `input` has been checked against the tool's schema (mcp.ts). */
   async runTool(agentName: string, tool: ToolName, input: unknown) {
     if (!this.#admit()) return { ok: false, answer: TOO_MANY };
     const run = TOOLS[tool].run as (input: unknown) => ReturnType<(typeof TOOLS)[ToolName]["run"]>;
-    return this.#runtime.runPromise(
+    return this.#coach.runtime.runPromise(
       run(input).pipe(
         Effect.map((answer) => ({ ok: true, answer: JSON.stringify(answer) })),
         Effect.catch(({ error }) => Effect.succeed({ ok: false, answer: error.message })),
@@ -135,7 +172,7 @@ export class WorkspaceObject extends DurableObject<Env> {
   }
 
   #greet(socket: WebSocket): Promise<void> {
-    return this.#runtime.runPromise(
+    return this.#coach.runtime.runPromise(
       Coach.use((coach) =>
         coach.withSnapshot((snapshot) =>
           socket.send(text({ type: "hello", protocol: PROTOCOL_VERSION, snapshot })),
