@@ -147,10 +147,9 @@ bun run test:e2e                    # headless browser e2e, incl. passkeys and a
 bun run eval                        # real eval suite, needs a Groq key
 ```
 
-None of the tests needs a key: a stand-in answers the coach. With `GROQ_API_KEY` set, the browser test asks the real
-model. CI (`.github/workflows/ci.yml`) runs all but the last on every PR and every push to `main`, and the browser test once
-more with the real model where the `GROQ_API_KEY` secret is available. Real-model evals do not run in CI, to save Groq's
-free daily quota: run them locally (`bun run eval`).
+None of the tests needs a key: a stand-in answers the coach. CI (`.github/workflows/ci.yml`) runs all but the evals on
+every PR and every push to `main`, and has no key. What asks a real model runs locally, with `GROQ_API_KEY` in
+`apps/worker/.env`: `bun run eval`, and the browser test as `bun --env-file=apps/worker/.env run test:e2e`.
 
 ## Deploy
 
