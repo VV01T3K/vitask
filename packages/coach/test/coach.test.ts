@@ -296,6 +296,36 @@ describe("care timers", () => {
   );
 
   it(
+    "a nudge waits until it is dismissed or its timer is paused",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        yield* coach.startSession();
+        yield* TestClock.adjust("60 minutes");
+        const waiting = Effect.map(coach.snapshot, ({ nudges }) =>
+          nudges.filter((nudge) => nudge.dismissedAt === null).map((nudge) => nudge.timerId),
+        );
+        expect(yield* waiting).toHaveLength(4);
+        const water = (yield* coach.snapshot).nudges.find(
+          (nudge) => nudge.timerId === "timer_hydration",
+        )!;
+        const dismissed = yield* coach.dismissNudge(water.id);
+        expect(dismissed).toEqual({ ...water, dismissedAt: START + 60 * MINUTE });
+        yield* TestClock.adjust("1 minute");
+        // From another tab, a little later.
+        expect(yield* coach.dismissNudge(water.id)).toEqual(dismissed);
+        expect(probe.of("nudge.dismissed")).toHaveLength(1);
+        expect((yield* Effect.flip(coach.dismissNudge("nope"))).error.code).toBe("not_found");
+
+        const eyes = (yield* waiting)[0]!;
+        yield* coach.updateTimer(eyes, { enabled: false });
+        const { nudge } = probe.of("nudge.dismissed")[1]!;
+        expect([nudge.timerId, nudge.firedAt]).toEqual([eyes, START + 60 * MINUTE]);
+      }),
+    ),
+  );
+
+  it(
     "send no nudge if switched off while the model was writing it",
     withCoach(
       Effect.fnUntraced(function* (probe) {

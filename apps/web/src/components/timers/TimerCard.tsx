@@ -3,19 +3,21 @@ import { Lock, Pause, Pencil, Play, Trash2 } from "lucide-react";
 
 import { useParticleBurst } from "../../hooks/useParticleBurst.ts";
 import { useTypewriter } from "../../hooks/useTypewriter.ts";
-import { fmtInterval, fmtTime } from "../../lib/format.ts";
+import { fmtInterval, fmtTime, relTime } from "../../lib/format.ts";
 import { getTimerIconOption } from "../../lib/timerAppearance.ts";
 import { AiBadge, cx } from "../ui.tsx";
 
 type TimerCardProps = {
   timer: CareTimer;
-  /** The nudge waiting for the user, if the timer fired while the page was open. */
+  /** The nudge waiting for the user. */
   nudge: Nudge | undefined;
+  /** It arrived while the page was open; otherwise the user missed it, and it is shown without a fuss. */
+  ringing: boolean;
   sessionActive: boolean;
   /** Server-clock now. */
   now: number;
   alarm: boolean;
-  onDone: () => void;
+  onDone: (nudge: Nudge) => void;
   onToggle: (enabled: boolean) => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -27,6 +29,7 @@ const actionClass =
 export function TimerCard({
   timer,
   nudge,
+  ringing,
   sessionActive,
   now,
   alarm,
@@ -35,7 +38,7 @@ export function TimerCard({
   onEdit,
   onDelete,
 }: TimerCardProps) {
-  const firing = nudge !== undefined;
+  const firing = nudge !== undefined && ringing;
   const running = sessionActive && timer.enabled && timer.nextFireAt !== null;
   const remaining = running
     ? Math.max(0, Math.ceil((timer.nextFireAt - now) / 1000))
@@ -140,7 +143,7 @@ export function TimerCard({
         </span>
       </div>
 
-      {firing ? (
+      {nudge ? (
         <>
           <div className="bg-vitask-border my-2.5 h-px" />
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -152,7 +155,11 @@ export function TimerCard({
                   : "text-vitask-text-tertiary border-vitask-border",
               )}
             >
-              {alarm ? "alarm active" : "timer fired"}
+              {alarm
+                ? "alarm active"
+                : firing
+                  ? "timer fired"
+                  : `fired ${relTime(nudge.firedAt, now)}`}
             </span>
             <span className="text-vitask-text-tertiary text-[11px]">waiting for your response</span>
           </div>
@@ -164,8 +171,8 @@ export function TimerCard({
             <span className="min-w-0 flex-1">
               <span className="sr-only">{nudge.message}</span>
               <span aria-hidden="true">
-                {typed}
-                {!typingDone ? (
+                {firing ? typed : nudge.message}
+                {firing && !typingDone ? (
                   <span className="animate-vitask-blink ml-0.5 inline-block">▍</span>
                 ) : null}
               </span>
@@ -176,7 +183,7 @@ export function TimerCard({
               className="border-vitask-green/45 text-vitask-green hover:border-vitask-green hover:bg-vitask-green/10 flex-1 rounded border bg-transparent px-3 py-1.5 text-xs font-medium transition"
               onClick={() => {
                 burst();
-                window.setTimeout(onDone, 250);
+                window.setTimeout(() => onDone(nudge), 250);
               }}
               type="button"
             >
@@ -184,10 +191,7 @@ export function TimerCard({
             </button>
             <button
               className="bg-vitask-elevated border-vitask-border text-vitask-text-primary hover:border-vitask-border-bright flex-1 rounded border px-3 py-1.5 text-xs font-medium transition"
-              onClick={() => {
-                onToggle(false);
-                onDone();
-              }}
+              onClick={() => onToggle(false)}
               type="button"
             >
               Pause timer

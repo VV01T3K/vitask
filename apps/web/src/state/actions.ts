@@ -7,6 +7,7 @@ import {
   CreateTaskBody,
   CreateTimerBody,
   invalidInput,
+  Nudge,
   Session,
   Snapshot,
   STRICT,
@@ -195,8 +196,14 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       );
     },
 
-    dismissNudge(timerId: string) {
-      dispatch({ type: "nudge.dismiss", timerId });
+    dismissNudge(nudge: Nudge) {
+      return reportFailure(
+        optimistic(
+          { id: newId(), kind: "nudge.dismiss", nudge },
+          () => http("POST", `/api/nudges/${nudge.id}/dismiss`, Nudge),
+          (dismissed) => ({ nudge: dismissed }),
+        ),
+      );
     },
 
     async startSession(): Promise<UiError | null> {

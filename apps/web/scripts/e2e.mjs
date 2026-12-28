@@ -32,10 +32,10 @@ if (!target) {
     groq = await standInForGroq({
       answer: () => "Done and dusted. The next one is already nervous.",
     });
-  host = await createHost(
-    "alchemy",
-    groq ? { GROQ_API_KEY: "not-a-key", GROQ_BASE_URL: groq.url } : {},
-  );
+  host = await createHost("alchemy", {
+    MIN_TIMER_INTERVAL_SECONDS: "2",
+    ...(groq ? { GROQ_API_KEY: "not-a-key", GROQ_BASE_URL: groq.url } : {}),
+  });
 }
 const base = target ?? host.base;
 
@@ -253,6 +253,54 @@ try {
     await phone.close();
     if (overflow > 0 || cutOff > 0)
       throw new Error(`horizontal overflow of ${overflow} or ${cutOff}px at phone width`);
+  });
+
+  await step("a nudge that was missed waits in silence until it is dismissed", async () => {
+    const visitor = await browser.newContext({
+      ignoreHTTPSErrors: Boolean(target),
+      viewport: { width: 1280, height: 860 },
+      deviceScaleFactor: 2,
+      colorScheme: "dark",
+    });
+    const api = async (method, path, data) => {
+      const response = await visitor.request.fetch(base + path, {
+        method,
+        data,
+        headers: { Origin: base },
+      });
+      if (!response.ok()) throw new Error(`${path}: ${await response.text()}`);
+      return response.json();
+    };
+    await api("GET", "/api/snapshot");
+    const { id } = await api("POST", "/api/timers", {
+      label: "Posture",
+      intervalSeconds: target ? 60 : 2,
+    });
+    await api("POST", "/api/session/start");
+    for (let waited = 0; !(await api("GET", "/api/snapshot")).nudges.length; waited++) {
+      if (waited > 400) throw new Error("the timer did not fire");
+      await sleep(200);
+    }
+    // The next one must not come while the page is open.
+    await api("PATCH", `/api/timers/${id}`, { intervalSeconds: 3600 });
+
+    const back = await visitor.newPage();
+    back.on("pageerror", (error) => consoleErrors.push(String(error)));
+    const card = back.getByRole("article", { name: "Posture timer" });
+    const open = async () => {
+      await back.goto(`${base}/dashboard`);
+      await back.getByText("live", { exact: true }).waitFor({ timeout: 15_000 });
+    };
+    await open();
+    await card.getByText("fired just now").waitFor({ timeout: 5_000 });
+    if (await card.getByText("alarm active").count()) throw new Error("it rings");
+    await back.screenshot({ path: join(shots, "missed-nudge.png") });
+    const saved = back.waitForResponse((response) => response.url().endsWith("/dismiss"));
+    await card.getByRole("button", { name: "Done" }).click();
+    await saved;
+    await open();
+    if (await card.getByRole("button", { name: "Done" }).count()) throw new Error("it is back");
+    await visitor.close();
   });
 
   await step("a task finished right before the wrap-up is in the debrief", async () => {

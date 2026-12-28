@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { initialState, reduce } from "../src/state/reducer.ts";
 import type { Action, State } from "../src/state/types.ts";
-import { viewTasks, viewTimers } from "../src/state/view.ts";
+import { viewTasks, viewTimers, waitingNudges } from "../src/state/view.ts";
 import { change, nudge, session, snapshot, task, timer, turn } from "./fixtures.ts";
 
 const run = (state: State, ...actions: Action[]) => actions.reduce(reduce, state);
@@ -15,6 +15,11 @@ const event = (message: Extract<Action, { type: "message" }>["message"]): Action
   type: "message",
   message,
 });
+/** The nudge that waits on the timer `w1`, and whether it rings. */
+const waits = (state: State) => {
+  const waiting = waitingNudges(state).get("w1");
+  return waiting && { id: waiting.id, rings: state.ringing.w1 === waiting.id };
+};
 const ready = (snap = snapshot()) => run(initialState, hello(snap));
 
 describe("snapshot", () => {
@@ -30,16 +35,31 @@ describe("snapshot", () => {
   });
 
   it("keeps a nudge waiting only while its timer runs in the same session", () => {
-    const active = snapshot({ session: session() });
-    const ringing = run(ready(active), event({ type: "nudge", nudge: nudge() }));
-    expect(run(ringing, hello(active)).firing.w1).toBeDefined();
+    const active = snapshot({ session: session(), nudges: [nudge()] });
+    const ringing = run(
+      ready(snapshot({ session: session() })),
+      event({ type: "nudge", nudge: nudge() }),
+    );
+    expect(waits(run(ringing, hello(active)))).toEqual({ id: "n1", rings: true });
     for (const gone of [
       snapshot({ session: session({ id: "s2" }) }),
-      snapshot({ session: session({ status: "ended" }) }),
-      snapshot({ session: session(), timers: [] }),
-      snapshot({ session: session(), timers: [timer({ enabled: false })] }),
+      { ...active, session: session({ status: "ended" }) },
+      { ...active, timers: [] },
+      { ...active, timers: [timer({ enabled: false })] },
+      { ...active, nudges: [nudge({ dismissedAt: 6_000 })] },
     ])
-      expect(run(ringing, hello(gone)).firing).toEqual({});
+      expect(waits(run(ringing, hello(gone)))).toBeUndefined();
+  });
+
+  it("shows the latest nudge that was missed, in silence", () => {
+    const missed = [nudge(), nudge({ id: "n2", firedAt: 9_000 })];
+    const state = ready(snapshot({ session: session(), nudges: missed }));
+    expect(waits(state)).toEqual({ id: "n2", rings: false });
+    // An earlier one does not take its place.
+    const dismissed = nudge({ id: "n2", firedAt: 9_000, dismissedAt: 9_500 });
+    expect(waits(run(state, event({ type: "nudge.dismissed", nudge: dismissed })))).toBeUndefined();
+    const next = run(state, event({ type: "nudge", nudge: nudge({ id: "n3", firedAt: 12_000 }) }));
+    expect(waits(next)).toEqual({ id: "n3", rings: true });
   });
 
   it("events before the first snapshot are ignored (the hello covers them)", () => {
@@ -95,7 +115,7 @@ describe("events", () => {
       event({ type: "timer.deleted", id: "w1" }),
     );
     expect(state.server?.timers).toEqual([]);
-    expect(state.firing).toEqual({});
+    expect(waits(state)).toBeUndefined();
   });
 
   it("session.updated keeps nudges of the same session and clears them for a new one", () => {
@@ -127,7 +147,7 @@ describe("events", () => {
       event({ type: "nudge", nudge: nudge() }),
       event({ type: "timer.upserted", timer: timer({ enabled: false, updatedAt: 2_000 }) }),
     );
-    expect(state.firing).toEqual({});
+    expect(waits(state)).toBeUndefined();
   });
 
   it("nudge is recorded and waits on its timer until dismissed; ending the session clears it", () => {
@@ -136,10 +156,19 @@ describe("events", () => {
       event({ type: "nudge", nudge: nudge() }),
     );
     expect(state.server?.nudges).toHaveLength(1);
-    expect(state.firing.w1?.id).toBe("n1");
-    expect(run(state, { type: "nudge.dismiss", timerId: "w1" }).firing).toEqual({});
+    expect(waits(state)).toEqual({ id: "n1", rings: true });
+    const op = { id: "o", kind: "nudge.dismiss", nudge: nudge() } as const;
+    const dismissing = run(state, { type: "op.begin", op });
+    expect(waits(dismissing)).toBeUndefined();
+    const saved = { nudge: nudge({ dismissedAt: 6_000 }) };
+    expect(waits(run(dismissing, { type: "op.commit", opId: "o", result: saved }))).toBeUndefined();
+    // Not saved: it is still there, but does not start to ring again.
+    expect(waits(run(dismissing, { type: "op.rollback", opId: "o" }))).toEqual({
+      id: "n1",
+      rings: false,
+    });
     state = run(state, event({ type: "session.updated", session: session({ status: "ended" }) }));
-    expect(state.firing).toEqual({});
+    expect(waits(state)).toBeUndefined();
   });
 
   it("hype replaces the earlier hype of the same task, newest last, and the oldest go", () => {

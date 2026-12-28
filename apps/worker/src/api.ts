@@ -58,6 +58,15 @@ const Timers = HttpApiBuilder.group(
   }),
 );
 
+const Nudges = HttpApiBuilder.group(
+  WorkspaceApi,
+  "nudges",
+  Effect.fnUntraced(function* (handlers) {
+    const coach = yield* Coach;
+    return handlers.handleAll({ dismiss: ({ params }) => coach.dismissNudge(params.id) });
+  }),
+);
+
 const Changes = HttpApiBuilder.group(
   WorkspaceApi,
   "changes",
@@ -108,7 +117,7 @@ export const layerApi = Layer.mergeAll(
   NoSuchEndpoint,
   Guard,
 ).pipe(
-  Layer.provide([Workspace, Tasks, Timers, Changes]),
+  Layer.provide([Workspace, Tasks, Timers, Nudges, Changes]),
   Layer.provide(InvalidRequestsLive),
   Layer.provide(HttpServer.layerServices),
 );

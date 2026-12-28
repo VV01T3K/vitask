@@ -12,7 +12,7 @@ The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
 - **Tasks.** A task list with steps and time estimates, and the notes your agents leave on them.
 - **Server-side nudges.** Care timers (hydration, eye rest, your own) run on the server. When one
   fires, the coach writes a short break nudge from the timer's purpose and your progress. Close the tab and the
-  timers keep running, and the breaks count in the debrief.
+  timers keep running; when you are back, the latest nudge of each waits for you, without a sound.
 - **Hype.** Completing a task gets a one-line celebration.
 - **Bring your own agent.** Connect Claude, ChatGPT, Cursor or any other MCP client: give it the address, sign in with
   your passkey, allow it. It can then manage your tasks, timers and sessions. You see each change as it happens, can

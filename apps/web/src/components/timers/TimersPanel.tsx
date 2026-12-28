@@ -8,27 +8,27 @@ import { useServerNow } from "../../hooks/useServerNow.ts";
 import { describeError } from "../../lib/errors.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
 import type { State } from "../../state/types.ts";
-import { viewTimers } from "../../state/view.ts";
+import { viewTimers, waitingNudges } from "../../state/view.ts";
 import { SectionLabel } from "../ui.tsx";
 import { TimerCard } from "./TimerCard.tsx";
 import { TimerModal } from "./TimerModal.tsx";
 
 const selectOps = (state: State) => state.ops;
 const selectServer = (state: State) => state.server;
-const selectFiring = (state: State) => state.firing;
+const selectRinging = (state: State) => state.ringing;
 
 export function TimersPanel() {
   const actions = useActions();
   const ops = useAppState(selectOps);
   const server = useAppState(selectServer);
-  const firing = useAppState(selectFiring);
+  const ringing = useAppState(selectRinging);
   const now = useServerNow(1000);
   const timers = useMemo(() => viewTimers({ ops, server }), [ops, server]);
+  const waiting = useMemo(() => waitingNudges({ ops, server }), [ops, server]);
   const [editing, setEditing] = useState<CareTimer | "new" | null>(null);
   const sessionActive = server?.session?.status === "active";
-  /** Pausing a timer silences it at once, before the server has heard of it. */
-  const nudgeOf = (timer: CareTimer) => (timer.enabled ? firing[timer.id] : undefined);
-  const alarmTimerId = timers.find(nudgeOf)?.id ?? null;
+  const rings = ({ id }: CareTimer) => id in ringing && waiting.get(id)?.id === ringing[id];
+  const alarmTimerId = timers.find(rings)?.id ?? null;
   useAlarm(alarmTimerId !== null);
 
   return (
@@ -40,15 +40,16 @@ export function TimersPanel() {
             alarm={timer.id === alarmTimerId}
             key={timer.id}
             now={now}
-            nudge={nudgeOf(timer)}
+            nudge={waiting.get(timer.id)}
             onDelete={() => void actions.deleteTimer(timer.id)}
-            onDone={() => actions.dismissNudge(timer.id)}
+            onDone={(nudge) => void actions.dismissNudge(nudge)}
             onEdit={() => setEditing(timer)}
             onToggle={(enabled) =>
               void actions.updateTimer(timer.id, { enabled }).then((error) => {
                 if (error) toast.error(describeError(error));
               })
             }
+            ringing={rings(timer)}
             sessionActive={sessionActive}
             timer={timer}
           />

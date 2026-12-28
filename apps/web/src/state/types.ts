@@ -32,11 +32,16 @@ export type Op =
   | { id: string; kind: "task.patch"; taskId: string; patch: Partial<Task> }
   | { id: string; kind: "task.delete"; taskId: string }
   | { id: string; kind: "timer.patch"; timerId: string; patch: Partial<CareTimer> }
-  | { id: string; kind: "timer.delete"; timerId: string };
+  | { id: string; kind: "timer.delete"; timerId: string }
+  | { id: string; kind: "nudge.dismiss"; nudge: Nudge };
 
 /** What the server answered to an op, folded into the confirmed state on commit. */
 export type OpResult =
-  { task: Task } | { timer: CareTimer } | { deletedTaskId: string } | { deletedTimerId: string };
+  | { task: Task }
+  | { timer: CareTimer }
+  | { nudge: Nudge }
+  | { deletedTaskId: string }
+  | { deletedTimerId: string };
 
 export type State = {
   connection: Connection;
@@ -51,8 +56,11 @@ export type State = {
   /** What the user's own agents did, newest first. */
   changes: readonly AgentChange[];
   changesLoaded: boolean;
-  /** Nudges that arrived while the page was open and wait for the user, by timer id. */
-  firing: Record<string, Nudge>;
+  /**
+   * The nudge that each timer rings for, by timer id: the last one that arrived while the page was open. It rings only
+   * while that nudge waits for the user; one that waits without being here was missed, and stays silent.
+   */
+  ringing: Record<string, string>;
 };
 
 /** Everything after the greeting, which is a snapshot. */
@@ -67,5 +75,4 @@ export type Action =
   | { type: "op.commit"; opId: string; result: OpResult }
   | { type: "op.rollback"; opId: string }
   | { type: "turns.loaded"; turns: readonly TurnLogEntry[] }
-  | { type: "changes.loaded"; changes: readonly AgentChange[] }
-  | { type: "nudge.dismiss"; timerId: string };
+  | { type: "changes.loaded"; changes: readonly AgentChange[] };
