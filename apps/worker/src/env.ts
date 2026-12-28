@@ -1,4 +1,4 @@
-import { compatible, DEFAULT_MODEL, DEFAULT_SETTINGS, groq } from "@vitask/coach";
+import { compatible, DEFAULT_MODEL, DEFAULT_SETTINGS, groq, remoteDecider } from "@vitask/coach";
 import { STRICT } from "@vitask/protocol";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -23,6 +23,8 @@ export interface Env {
   readonly COOKIE_SECRET: string;
   /** The models that write the coach's texts, in the order they are tried (`AiProviders`). Replaces the Groq ones. */
   readonly AI_PROVIDERS?: string;
+  /** The decision model behind the coach's suggestions (`DecisionProvider`); without it there are none. */
+  readonly AI_DECIDER?: string;
   readonly GROQ_API_KEY?: string;
   /** Another address for Groq's API, for a stand-in server in tests. */
   readonly GROQ_BASE_URL?: string;
@@ -112,6 +114,28 @@ const Models = Config.String("AI_PROVIDERS").pipe(
   }),
 );
 
+/** The value of AI_DECIDER, as JSON; the fields are those of `DecisionProvider` in packages/coach/src/decider.ts. */
+const AiDecider = Schema.fromJsonString(
+  Schema.Struct({
+    name: Schema.NonEmptyString,
+    url: Schema.NonEmptyString,
+    key: Schema.NonEmptyString,
+    model: Schema.NonEmptyString,
+    price: Schema.optionalKey(Schema.Finite),
+  }),
+);
+
+const Decider = Config.String("AI_DECIDER").pipe(
+  Config.withDefault(""),
+  Config.flatMap((json) => {
+    if (json === "") return Config.succeed(null);
+    const provider = Schema.decodeUnknownOption(AiDecider, STRICT)(json);
+    if (provider._tag === "Some") return Config.succeed(remoteDecider(provider.value));
+    const message = "AI_DECIDER is not a JSON object { name, url, key, model, price? }";
+    return Config.fail(new ConfigProvider.SourceError({ message }));
+  }),
+);
+
 /** How long a workspace without an account lasts after it was last used. */
 const Lifetime = Config.schema(
   Schema.FiniteFromString.check(Schema.isGreaterThan(0)),
@@ -135,16 +159,18 @@ const Coaching = Config.all({
   }),
   sharedDailyTokens: count("SHARED_DAILY_TOKEN_BUDGET", 200_000),
   models: Models,
+  decider: Decider,
   lifetimeMs: Lifetime,
 });
 
 /** What a workspace needs to know: the coach's limits and models, and how long it lasts without an account. */
 export const workspaceSettings = (env: Env) =>
   read(env, Coaching).pipe(
-    Effect.map(({ settings, sharedDailyTokens, models, lifetimeMs }) => ({
+    Effect.map(({ settings, sharedDailyTokens, models, decider, lifetimeMs }) => ({
       settings,
       shared: sharedBudget(env.DB, sharedDailyTokens),
       models,
+      decider,
       lifetimeMs,
     })),
   );

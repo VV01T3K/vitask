@@ -198,6 +198,17 @@ describe("events", () => {
     ]);
   });
 
+  it("task.sized offers a guess until the task has an estimate or another title", () => {
+    const sized = run(ready(), event({ type: "task.sized", size: { taskId: "t1", minutes: 30 } }));
+    expect(sized.server?.sizes).toEqual([{ taskId: "t1", minutes: 30 }]);
+    const after = (change: Parameters<typeof task>[0]) =>
+      run(sized, event({ type: "task.upserted", task: task({ updatedAt: 2_000, ...change }) }))
+        .server?.sizes;
+    expect(after({ notes: "more" })).toHaveLength(1);
+    expect(after({ estimateMinutes: 15 })).toEqual([]);
+    expect(after({ title: "Something else" })).toEqual([]);
+  });
+
   it("budget.updated replaces the budget", () => {
     const budget = { dailyTokenLimit: 100, tokensUsedToday: 50 };
     expect(run(ready(), event({ type: "budget.updated", budget })).server?.budget).toEqual(budget);

@@ -21,12 +21,25 @@ export async function freePort() {
   return port;
 }
 
-/** Answers every chat completion with `answer(prompt)`, after `delayMs`. */
+/** Answers every decision with the middle of its choices, and every chat completion with `answer(prompt)`, after `delayMs`. */
 export async function standInForGroq({ answer, delayMs = 0 }) {
   const server = createHttpServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
-    const { model, messages } = JSON.parse(body);
+    const { model, messages, questions } = JSON.parse(body);
+    if (questions) {
+      const answers = Object.entries(questions).map(([id, { type, criteria }]) => {
+        if (type !== "score") throw new Error(`The stand-in cannot answer a ${type} question`);
+        const score = Math.floor(criteria.length / 2);
+        return [id, { type, score, legend: {}, probabilities: { [score]: 0.9 }, confidence: 0.9 }];
+      });
+      const usage = { input_tokens: 50, output_tokens: 0 };
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify({ success: true, result: { answers: Object.fromEntries(answers), usage } }),
+      );
+      return;
+    }
     const last = messages.at(-1).content;
     const prompt = typeof last === "string" ? last : last.map((part) => part.text ?? "").join("");
     await sleep(delayMs);

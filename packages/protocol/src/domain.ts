@@ -132,6 +132,10 @@ export const Hype = Schema.Struct({
 });
 export type Hype = typeof Hype.Type;
 
+/** The coach's guess at how long a task takes, for a task without an estimate. */
+export const TaskSize = Schema.Struct({ taskId: Id, minutes: EstimateMinutes });
+export type TaskSize = typeof TaskSize.Type;
+
 /** What a user's own agent (Claude, ChatGPT, Cursor...) can do in the workspace over MCP. */
 export const AgentAction = Schema.Literals([
   "task.created",
@@ -172,7 +176,7 @@ export const ConnectedAgent = Schema.Struct({
 export type ConnectedAgent = typeof ConnectedAgent.Type;
 
 /** What a model request was for. */
-export const Trigger = Schema.Literals(["hype", "nudge", "wrapup"]);
+export const Trigger = Schema.Literals(["hype", "nudge", "wrapup", "size"]);
 export type Trigger = typeof Trigger.Type;
 
 export const TurnOutcome = Schema.Literals(["ok", "error", "length", "budget_exhausted"]);
@@ -183,7 +187,7 @@ export const TurnLogEntry = Schema.Struct({
   id: Id,
   at: Timestamp,
   trigger: Trigger,
-  /** What the text was written for, such as `hype:<task id>`. */
+  /** What it was for, such as `hype:<task id>`. */
   runId: Schema.NullOr(Schema.String),
   provider: Schema.String,
   model: Schema.String,

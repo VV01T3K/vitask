@@ -18,6 +18,7 @@ import {
   Session,
   Task,
   TaskNotes,
+  TaskSize,
   TaskStatus,
   TaskTitle,
   TimerIcon,
@@ -93,6 +94,7 @@ export const Snapshot = Schema.Struct({
   /** Nudges of the current or most recent session, newest last. */
   nudges: Schema.Array(Nudge),
   hypes: Schema.Array(Hype),
+  sizes: Schema.Array(TaskSize),
   budget: BudgetStatus,
 });
 export type Snapshot = typeof Snapshot.Type;

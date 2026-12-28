@@ -63,3 +63,18 @@ it("a workspace cannot be told to last no time at all", async () => {
   expect(await lifetime("0.5")).toBe(day / 2);
   for (const wrong of ["0", "-1", "soon"]) expect(await lifetime(wrong)).toBe("refused");
 });
+
+it("a wrong decision model is refused, without quoting its key", async () => {
+  const decider = (AI_DECIDER?: string) =>
+    Effect.runPromise(
+      workspaceSettings({ GROQ_API_KEY: "k", ...(AI_DECIDER ? { AI_DECIDER } : {}) } as Env).pipe(
+        Effect.map(({ decider }) => decider && `${decider.provider}: ${decider.name}`),
+        Effect.catch((error) => Effect.succeed(error.message)),
+      ),
+    );
+  expect(await decider()).toBeNull();
+  expect(await decider(JSON.stringify(provider))).toBe("elsewhere: m1");
+  const wrong = await decider(JSON.stringify({ ...provider, modle: "typo" }));
+  expect(wrong).toContain("AI_DECIDER is not a JSON object");
+  expect(wrong).not.toContain("sk-secret");
+});

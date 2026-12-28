@@ -1,6 +1,7 @@
 export * from "./changes.ts";
 export * from "./coach.ts";
 export * from "./config.ts";
+export * from "./decider.ts";
 export * from "./host.ts";
 export * from "./in-process.ts";
 export * from "./model.ts";
