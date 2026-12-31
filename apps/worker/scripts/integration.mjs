@@ -17,6 +17,9 @@ const groq = await standInForGroq({
 // used instead.
 const host = await createHost(hostName, {
   MIN_TIMER_INTERVAL_SECONDS: "2",
+  // On alchemy all others here share an address, 127.0.0.1. In the container they have none, and a refused request, as all
+  // are there, gives everything back; so there it is too little for a single one.
+  ADDRESS_DAILY_TOKEN_BUDGET: hostName === "alchemy" ? "20000" : "100",
   ANONYMOUS_WORKSPACE_DAYS: String(LIFETIME_MS / (24 * 60 * 60_000)),
   ...(hostName === "alchemy"
     ? {
@@ -161,6 +164,33 @@ try {
     const refused = visits.filter(({ status }) => status === 429);
     assert(refused.length === 1, `${refused.length} of 21 refused`);
     assert(!refused[0].headers.has("Set-Cookie"), "a refused visitor must not get a workspace");
+  });
+
+  await check("one address gets only its share of the AI budget, whatever it says", async () => {
+    const from = { "CF-Connecting-IP": "203.0.113.9", "X-Vitask-Visitor": "someone else" };
+    const bots = [new Client(), new Client()];
+    // Together they ask for more than the address may use, and each for less than a workspace may.
+    await Promise.all(
+      bots.map(async (bot) => {
+        await bot.request("GET", "/api/snapshot", undefined, from);
+        for (let n = 0; n < 8; n++) {
+          const { body: task } = await bot.request("POST", "/api/tasks", { title: "Spend" }, from);
+          await bot.request("PATCH", `/api/tasks/${task.id}`, { status: "done" }, from);
+        }
+      }),
+    );
+    const refused = async () => {
+      const logs = bots.map((bot) => bot.request("GET", "/api/turns", undefined, from));
+      return (await Promise.all(logs))
+        .flatMap(({ body }) => body.turns)
+        .find(({ outcome }) => outcome === "budget_exhausted");
+    };
+    let turn;
+    for (let waited = 0; !turn && waited < 5_000; waited += 100) {
+      await sleep(100);
+      turn = await refused();
+    }
+    assert(/network/.test(turn?.error), `not refused: ${JSON.stringify(turn)}`);
   });
 
   await check("a workspace takes only so many requests a minute", async () => {

@@ -70,7 +70,7 @@ const serve = async (input: string | URL | Request, init?: RequestInit) => {
   const request = new Request(input, init);
   request.headers.set("cf-connecting-ip", `203.0.113.${++requests % 250}`);
   return new URL(request.url).pathname === "/mcp"
-    ? handleMcp(request, auth, APP, workspaces)
+    ? handleMcp(request, auth, APP, workspaces, undefined)
     : auth.handler(request);
 };
 

@@ -35,7 +35,11 @@ const inputs = Object.fromEntries(
   Object.entries(TOOLS).map(([name, { input }]) => [name, standard(input)]),
 ) as Record<ToolName, StandardSchemaWithJSON>;
 
-function serverFor(workspace: DurableObjectStub<WorkspaceObject>, agentName: string): McpServer {
+function serverFor(
+  workspace: DurableObjectStub<WorkspaceObject>,
+  agentName: string,
+  visitor: string | undefined,
+): McpServer {
   const server = new McpServer(
     { name: "vitask", title: "vitask", version: MCP_VERSION },
     { instructions: INSTRUCTIONS },
@@ -54,7 +58,7 @@ function serverFor(workspace: DurableObjectStub<WorkspaceObject>, agentName: str
         },
       },
       async (input) => {
-        const { ok, answer } = await workspace.runTool(agentName, name, input);
+        const { ok, answer } = await workspace.runTool(agentName, name, input, visitor);
         return { content: [{ type: "text", text: answer }], isError: !ok };
       },
     );
@@ -70,6 +74,7 @@ export function handleMcp(
   auth: Auth,
   appUrl: string,
   workspaces: DurableObjectNamespace<WorkspaceObject>,
+  visitor: string | undefined,
 ): Promise<Response> {
   const resource = mcpUrl(appUrl);
   return requireMcpAuth(
@@ -79,7 +84,7 @@ export function handleMcp(
       const agent = await connectedAgent(auth, String(sub), String(azp));
       if (!agent) return signInAgain(resource);
       const workspace = workspaces.getByName(agent.workspaceId);
-      return createMcpHandler(() => serverFor(workspace, agent.name)).fetch(authorized);
+      return createMcpHandler(() => serverFor(workspace, agent.name, visitor)).fetch(authorized);
     },
     { resource, requiredScopes: [AGENT_SCOPE] },
   )(request);

@@ -204,6 +204,10 @@ Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server 
 - New workspaces per address and the shared AI budget are counted in the D1 table `usage` (`src/usage.ts`), each in one
   statement, so requests that race cannot pass the limit together. Requests per workspace are counted in its object,
   the user's and their agents' apart.
+- One address may use only part of the shared AI budget (`ADDRESS_DAILY_TOKEN_BUDGET`), however many workspaces it opens. The
+  Worker tells the object who the visitor is, as an HMAC of the address (`countFor`); the object keeps that, because timers
+  go on while nobody is there. Agents' calls count for the user's own address, if that is known. A bot with many
+  addresses can still use up the shared budget, and then everyone gets the canned texts until midnight UTC.
 - Anyone may register an agent's app, as MCP asks. So bodies under `/api/auth` are limited to 16 KB, and apps that no user
   allows are deleted after a day (`deleteUnusedClients`).
 - When an AI provider refuses, visitors see only the status. Its own words go to the server log, without the key.
@@ -223,6 +227,7 @@ Environment variables, read and checked in `apps/worker/src/env.ts`. An empty on
 | `COACH_MODEL`                         | `openai/gpt-oss-120b`   | A model at Groq                                                                             |
 | `DAILY_TOKEN_BUDGET`                  | 40000                   | AI tokens per workspace per UTC day                                                         |
 | `SHARED_DAILY_TOKEN_BUDGET`           | 200000                  | AI tokens for all workspaces together per UTC day                                           |
+| `ADDRESS_DAILY_TOKEN_BUDGET`          | 60000                   | How many of those one address may use                                                       |
 | `MAX_SESSION_MINUTES`                 | 240                     | Sessions end by themselves after this                                                       |
 | `MIN_TIMER_INTERVAL_SECONDS`          | 60                      | Shortest interval a care timer can be given; the built-in ones start at 20 and 60 minutes   |
 | `ANONYMOUS_WORKSPACE_DAYS`            | 90                      | A workspace without an account is deleted after this long without use                       |

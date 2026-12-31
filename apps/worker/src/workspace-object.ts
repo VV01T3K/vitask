@@ -31,6 +31,7 @@ import { Expiry } from "./expiry.ts";
 import { apiError } from "./http.ts";
 import { admission, closeSocket, openSockets, socketTag } from "./sockets.ts";
 import { type ToolName, TOOLS } from "./tools.ts";
+import { countedFor, sharedBudget } from "./usage.ts";
 
 const decodeMessage = Schema.decodeUnknownResult(Schema.fromJsonString(ClientMessage), STRICT);
 const text = (message: ServerMessage) => JSON.stringify(message);
@@ -38,6 +39,8 @@ const text = (message: ServerMessage) => JSON.stringify(message);
 /** Far more than a person with a few tabs needs, or their agents. */
 const REQUESTS_PER_MINUTE = 300;
 const MAX_SOCKETS = 30;
+/** Whom the workspace's AI use counts for. Stored, because timers go on while nobody is there. */
+const VISITOR = "visitor";
 const TOO_MANY = "Too many requests. Wait a minute and try again.";
 
 type OpenCoach = {
@@ -89,7 +92,7 @@ export class WorkspaceObject extends DurableObject<Env> {
   /** The coach on this object's database, which it opens, or makes, when it is first used. */
   #open(): OpenCoach {
     const { storage } = this.ctx;
-    const { settings, shared, models, decider } = this.#settings;
+    const { settings, sharedTokens, models, decider } = this.#settings;
     const host = Layer.mergeAll(
       SqliteClient.layer({ db: storage.sql, storage }),
       Layer.succeed(Alarm, {
@@ -101,7 +104,10 @@ export class WorkspaceObject extends DurableObject<Env> {
       }),
       Layer.succeed(Events, { publish: (event) => Effect.sync(() => this.#broadcast(event)) }),
       Layer.succeed(Settings, settings),
-      Layer.succeed(SharedBudget, shared),
+      Layer.succeed(
+        SharedBudget,
+        sharedBudget(this.env.DB, sharedTokens, () => storage.kv.get<string>(VISITOR)),
+      ),
       Layer.succeed(Decisions, decider),
       layerModel(...models),
     );
@@ -147,8 +153,14 @@ export class WorkspaceObject extends DurableObject<Env> {
     return ++this.#window[who] <= REQUESTS_PER_MINUTE;
   }
 
+  #countFor(visitor: string | undefined): void {
+    const { kv } = this.ctx.storage;
+    if (visitor !== undefined && visitor !== kv.get(VISITOR)) kv.put(VISITOR, visitor);
+  }
+
   override async fetch(request: Request): Promise<Response> {
     if (!this.#admit("user")) return apiError("rate_limited", TOO_MANY);
+    this.#countFor(countedFor(request));
     // The one path on which the Worker says what lets a connection in.
     return new URL(request.url).pathname === WS_PATH
       ? this.#acceptSocket(request)
@@ -156,8 +168,10 @@ export class WorkspaceObject extends DurableObject<Env> {
   }
 
   /** Runs a tool for one of the user's agents. `input` has been checked against the tool's schema (mcp.ts). */
-  async runTool(agentName: string, tool: ToolName, input: unknown) {
+  async runTool(agentName: string, tool: ToolName, input: unknown, visitor: string | undefined) {
     if (!this.#admit("agents")) return { ok: false, answer: TOO_MANY };
+    // Many users' agents may come from one address, their maker's, so the user's own comes first.
+    if (this.ctx.storage.kv.get(VISITOR) === undefined) this.#countFor(visitor);
     const run = TOOLS[tool].run as (input: unknown) => ReturnType<(typeof TOOLS)[ToolName]["run"]>;
     return this.#coach.runtime.runPromise(
       run(input).pipe(

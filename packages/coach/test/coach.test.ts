@@ -141,15 +141,19 @@ describe("the model", () => {
         left = 100; // other workspaces spent it
         expect(yield* finish("Late")).toMatchObject({
           outcome: "budget_exhausted",
-          error: "The app's AI budget for today is spent.",
+          error: "Today's AI budget of the app, or of your network, is spent.",
         });
         expect(probe.questions).toHaveLength(2);
         expect((yield* coach.snapshot).hypes.at(-1)?.source).toBe("fallback");
       }),
       {
         shared: {
-          reserve: (tokens) => Effect.sync(() => left >= tokens && ((left -= tokens), true)),
-          giveBack: (tokens) => Effect.sync(() => void (left += tokens)),
+          reserve: (tokens) =>
+            Effect.sync(() => {
+              if (left < tokens) return null;
+              left -= tokens;
+              return { giveBack: (unused) => Effect.sync(() => void (left += unused)) };
+            }),
         },
       },
     )();
