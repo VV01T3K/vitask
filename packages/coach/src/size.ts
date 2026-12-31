@@ -11,8 +11,8 @@ const SIZES = [
   [120, "two hours or more: a big piece of work, or several steps"],
 ] as const;
 
-/** Below this the guess is not worth showing. */
-const SURE_ENOUGH = 0.5;
+/** Below this the guess is not worth showing. Clef 2 is this unsure of titles such as "Project X". */
+const SURE_ENOUGH = 0.25;
 
 const QUESTIONS = {
   size: score({

@@ -566,11 +566,13 @@ try {
       .filter({ hasText: `Finished task: ${kept} (estimate)` })
       .first()
       .waitFor();
-    // Toasts work next to an open drawer, and leave that open. Newer ones lie on top.
-    await authPage
+    // Toasts work next to an open drawer, and leave that open. Newer ones lie on top, and the coach's cheer for the
+    // finished task is the last to come.
+    const cheer = authPage
       .locator('[data-sonner-toast][data-front="true"]')
-      .getByRole("button", { name: "Dismiss" })
-      .click({ timeout: 5_000 });
+      .filter({ has: authPage.getByText("AI", { exact: true }) });
+    await cheer.waitFor({ timeout: 40_000 });
+    await cheer.getByRole("button", { name: "Dismiss" }).click({ timeout: 5_000 });
     const disconnect = drawer.getByRole("button", { name: "Disconnect Claude" });
     await disconnect.waitFor();
     await sleep(400); // the slide-in

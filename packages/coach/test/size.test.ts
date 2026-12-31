@@ -43,7 +43,7 @@ function decider(...answers: ReturnType<typeof answer>[]) {
 }
 
 describe("the size of a task", () => {
-  const sure = decider(answer(2, 0.9), answer(0, 0.9));
+  const sure = decider(answer(2, 0.3), answer(0, 0.9));
   it(
     "is suggested once the task is saved, until the user gives an estimate",
     withCoach(
@@ -83,7 +83,7 @@ describe("the size of a task", () => {
     ),
   );
 
-  const unsure = decider(answer(2, 0.3));
+  const unsure = decider(answer(2, 0.2));
   it(
     "is not suggested when the model is unsure or down, and it is not asked again",
     withCoach(
