@@ -3,11 +3,17 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 
-import { DEFAULT_MODEL as PRODUCTION_MODEL, groq, GROQ_MODELS } from "@vitask/coach";
+import {
+  DEFAULT_MODEL as PRODUCTION_MODEL,
+  groq,
+  GROQ_MODELS,
+  type LanguageModel,
+} from "@vitask/coach";
 
 import { DATASET } from "./dataset.ts";
 import { fauxCoach, fauxJudge } from "./faux.ts";
 import { JUDGE_MARKER } from "./judge.ts";
+import { openrouter, OPENROUTER_MODELS } from "./openrouter.ts";
 import { installRateLimitedFetch } from "./ratelimit.ts";
 import { comparisonTable, printSuite, writeReports } from "./report.ts";
 import { percentile, runSuite, type SuiteResult } from "./runner.ts";
@@ -24,6 +30,7 @@ const { values } = parseArgs({
     cases: { type: "string" },
     category: { type: "string" },
     limit: { type: "string" },
+    repeat: { type: "string" },
     concurrency: { type: "string" },
     budget: { type: "string" },
     "min-pass-rate": { type: "string" },
@@ -38,10 +45,12 @@ if (values.help) {
 
   --faux               scripted faux model, no key needed
   --matrix             run ${GROQ_MODELS.join(", ")} and compare
-  --model <id>         Groq model under test (repeatable; default ${PRODUCTION_MODEL})
-  --judge <id|none>    judge model (default qwen/qwen3.8-27b, or ${PRODUCTION_MODEL} when testing qwen)
+  --model <id>         model under test (repeatable; default ${PRODUCTION_MODEL}): one on Groq, or
+                       openrouter:<id> with ${OPENROUTER_MODELS.join(", ")}
+  --judge <id|none>    judge model, named the same way (default qwen/qwen3.8-27b, or ${PRODUCTION_MODEL} when testing qwen)
   --cases a,b          only these case ids      --category <name>  only this category
   --limit <n>          first n cases            --concurrency <n>  cases in flight per model (default 2)
+  --repeat <n>         run every case n times, as a model's texts differ from run to run
   --budget <usd>       stop starting cases past this spend per model (default 0.5)
   --min-pass-rate <r>  exit 1 if any model passes fewer than r (0..1) of the cases
   --out <dir>          report directory         --name <base>      report file name without extension`);
@@ -49,11 +58,13 @@ if (values.help) {
 }
 
 /** A mistyped option must not quietly run nothing, or switch a limit off. */
-function number(option: "limit" | "concurrency" | "budget" | "min-pass-rate"): number | undefined {
+function number(
+  option: "limit" | "repeat" | "concurrency" | "budget" | "min-pass-rate",
+): number | undefined {
   const text = values[option];
   if (text === undefined) return undefined;
   const value = text.trim() === "" ? Number.NaN : Number(text);
-  const count = option === "limit" || option === "concurrency";
+  const count = option === "limit" || option === "repeat" || option === "concurrency";
   const valid = count
     ? Number.isInteger(value) && value >= 1
     : value >= 0 && value <= (option === "min-pass-rate" ? 1 : Infinity);
@@ -71,17 +82,29 @@ function selectCases(): [EvalCase, ...EvalCase[]] {
   }
   if (values.category) cases = cases.filter((c) => c.category === values.category);
   cases = cases.slice(0, number("limit"));
+  const once = cases;
+  for (let n = 2; n <= (number("repeat") ?? 1); n++)
+    cases = [...cases, ...once.map((c) => ({ ...c, id: `${c.id}#${n}` }))];
   const [first, ...rest] = cases;
   if (!first) throw new Error("no cases selected");
   return [first, ...rest];
 }
 
-/** The key comes from the environment, or from the Worker's local `.env`; it is never printed. */
-function groqKey(): string | undefined {
-  if (process.env.GROQ_API_KEY) return process.env.GROQ_API_KEY;
+/** Keys come from the environment, or from the Worker's local `.env`; they are never printed. */
+function key(name: "GROQ_API_KEY" | "OPENROUTER_API_KEY"): string {
   const file = resolve(HERE, "../../../apps/worker/.env");
-  return existsSync(file) ? parseEnv(readFileSync(file, "utf8")).GROQ_API_KEY : undefined;
+  const value =
+    process.env[name] ||
+    (existsSync(file) ? parseEnv(readFileSync(file, "utf8"))[name] : undefined);
+  if (!value) throw new Error(`${name} is not set (and apps/worker/.env has none).`);
+  return value;
 }
+
+const OPENROUTER = "openrouter:";
+const model = (name: string) =>
+  name.startsWith(OPENROUTER)
+    ? openrouter(name.slice(OPENROUTER.length), key("OPENROUTER_API_KEY"))
+    : groq({ model: name, key: key("GROQ_API_KEY") });
 
 const progress =
   (target: string) =>
@@ -111,16 +134,10 @@ async function main(): Promise<number> {
       }),
     );
   } else {
-    const apiKey = groqKey();
-    if (!apiKey) {
-      console.error("GROQ_API_KEY is not set (and apps/worker/.env has none).");
-      return 2;
-    }
     const limiter = installRateLimitedFetch({
       host: "api.groq.com",
       tagOf: (body) => (body.includes(JUDGE_MARKER) ? "judge" : undefined),
     });
-    const model = (name: string) => groq({ model: name, key: apiKey });
     const judgeFor = (name: string) => {
       if (values.judge === "none") return null;
       return model(
@@ -128,24 +145,33 @@ async function main(): Promise<number> {
       );
     };
     const targets = (values.matrix ? GROQ_MODELS : (values.model ?? [PRODUCTION_MODEL])).map(model);
-    // One model at a time: a free-tier key has a small token budget per model, and in the matrix every model is
-    // another one's judge, so running them side by side starves the shared buckets.
-    const runs: SuiteResult[] = [];
-    for (const target of targets) {
-      runs.push(
-        await runSuite(cases, {
-          model: () => target,
-          judge: judgeFor(target.name),
-          concurrency,
-          budgetUsd,
-          timeoutMs: 600_000,
-          onResult: progress(target.name),
-        }),
-      );
-    }
+    const run = (target: LanguageModel) =>
+      runSuite(cases, {
+        model: () => target,
+        judge: judgeFor(target.name),
+        concurrency,
+        budgetUsd,
+        timeoutMs: 600_000,
+        onResult: progress(target.name),
+      });
+    // One Groq model at a time: a free-tier key has a small token budget per model, and in the matrix every model is
+    // another one's judge, so running them side by side starves the shared buckets. OpenRouter has no such budget.
+    let queue: Promise<unknown> = Promise.resolve();
+    const runs = await Promise.all(
+      targets.map((target) => {
+        if (target.provider !== "groq") return run(target);
+        const suite = queue.then(() => run(target));
+        queue = suite;
+        return suite;
+      }),
+    );
     limiter.uninstall();
     // The coach's turn log times include this wrapper's rate-limit waits; the wrapper's own records do not.
     for (const suite of runs) {
+      if (suite.target.provider !== "groq") {
+        suites.push(suite);
+        continue;
+      }
       const latencies = limiter.stats.records
         .filter((r) => r.model === suite.target.model && r.tag === undefined && r.status === 200)
         .map((r) => r.ms);
