@@ -4,10 +4,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 
 import {
+  compatible,
   DEFAULT_MODEL as PRODUCTION_MODEL,
   groq,
   GROQ_MODELS,
   type LanguageModel,
+  type Provider,
 } from "@vitask/coach";
 
 import { DATASET } from "./dataset.ts";
@@ -45,7 +47,8 @@ if (values.help) {
 
   --faux               scripted faux model, no key needed
   --matrix             run ${GROQ_MODELS.join(", ")} and compare
-  --model <id>         model under test (repeatable; default ${PRODUCTION_MODEL}): one on Groq, or
+  --model <id>         model under test (repeatable; default ${PRODUCTION_MODEL}): one on Groq,
+                       app:<name> for the entry with that name in AI_PROVIDERS, or
                        openrouter:<id> with ${OPENROUTER_MODELS.join(", ")}
   --judge <id|none>    judge model, named the same way (default qwen/qwen3.8-27b, or ${PRODUCTION_MODEL} when testing qwen)
   --cases a,b          only these case ids      --category <name>  only this category
@@ -90,8 +93,8 @@ function selectCases(): [EvalCase, ...EvalCase[]] {
   return [first, ...rest];
 }
 
-/** Keys come from the environment, or from the Worker's local `.env`; they are never printed. */
-function key(name: "GROQ_API_KEY" | "OPENROUTER_API_KEY"): string {
+/** Settings come from the environment, or from the Worker's local `.env`; they are never printed. */
+function setting(name: "GROQ_API_KEY" | "OPENROUTER_API_KEY" | "AI_PROVIDERS"): string {
   const file = resolve(HERE, "../../../apps/worker/.env");
   const value =
     process.env[name] ||
@@ -101,10 +104,16 @@ function key(name: "GROQ_API_KEY" | "OPENROUTER_API_KEY"): string {
 }
 
 const OPENROUTER = "openrouter:";
-const model = (name: string) =>
-  name.startsWith(OPENROUTER)
-    ? openrouter(name.slice(OPENROUTER.length), key("OPENROUTER_API_KEY"))
-    : groq({ model: name, key: key("GROQ_API_KEY") });
+const APP = "app:";
+function model(name: string): LanguageModel {
+  if (name.startsWith(OPENROUTER))
+    return openrouter(name.slice(OPENROUTER.length), setting("OPENROUTER_API_KEY"));
+  if (!name.startsWith(APP)) return groq({ model: name, key: setting("GROQ_API_KEY") });
+  const providers = JSON.parse(setting("AI_PROVIDERS")) as Provider[];
+  const provider = providers.find((candidate) => candidate.name === name.slice(APP.length));
+  if (!provider) throw new Error(`AI_PROVIDERS has no ${name.slice(APP.length)}`);
+  return compatible(provider);
+}
 
 const progress =
   (target: string) =>
