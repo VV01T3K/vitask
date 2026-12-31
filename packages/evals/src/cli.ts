@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 
-import { groq, GROQ_MODELS, type GroqModel, isGroqModel } from "@vitask/coach";
+import { DEFAULT_MODEL as PRODUCTION_MODEL, groq, GROQ_MODELS } from "@vitask/coach";
 
 import { DATASET } from "./dataset.ts";
 import { fauxCoach, fauxJudge } from "./faux.ts";
@@ -14,7 +14,6 @@ import { percentile, runSuite, type SuiteResult } from "./runner.ts";
 import type { EvalCase } from "./types.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PRODUCTION_MODEL: GroqModel = "openai/gpt-oss-120b";
 
 const { values } = parseArgs({
   options: {
@@ -105,11 +104,7 @@ async function main(): Promise<number> {
       host: "api.groq.com",
       tagOf: (body) => (body.includes(JUDGE_MARKER) ? "judge" : undefined),
     });
-    const model = (name: string) => {
-      if (!isGroqModel(name))
-        throw new Error(`Unknown model ${name}: use ${GROQ_MODELS.join(", ")}`);
-      return groq({ model: name, apiKey });
-    };
+    const model = (name: string) => groq({ model: name, key: apiKey });
     const judgeFor = (name: string) => {
       if (values.judge === "none") return null;
       return model(

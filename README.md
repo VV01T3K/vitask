@@ -106,7 +106,7 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 | Infra    | Alchemy v2: `alchemy dev` locally, `alchemy deploy` to Cloudflare             |
 | Server   | Effect 4: `HttpApi`, SQL, config; one `WorkspaceObject` (SQLite) per user     |
 | Coach    | Effect services on a Durable Object alarm; TanStack AI for the model          |
-| Model    | Groq `openai/gpt-oss-120b`                                                    |
+| Model    | Groq `openai/gpt-oss-120b`, or a list of any OpenAI-compatible providers      |
 | Accounts | Better Auth 1.7 with the passkey plugin, D1                                   |
 | Agents   | MCP TypeScript SDK 2; Better Auth as the OAuth 2.1 provider                   |
 | Contract | `packages/protocol`: Effect Schema for the domain, HTTP API and WebSocket     |

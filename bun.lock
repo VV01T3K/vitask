@@ -66,7 +66,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@tanstack/ai": "catalog:",
-        "@tanstack/ai-groq": "1.2.0",
+        "@tanstack/ai-openai": "1.5.0",
         "@vitask/protocol": "workspace:*",
         "effect": "catalog:",
       },
@@ -454,7 +454,7 @@
 
     "@tanstack/ai-event-client": ["@tanstack/ai-event-client@1.2.0", "", { "dependencies": { "@tanstack/devtools-event-client": "0.4.4" } }, "sha512-TvGe2ph27AiDjqCbERQu7ots/Q1E747JO5oPigw/t3wG0H9BRGmobPQGVI7ti4hjx3dcHTzOKgBweeyzTxQqRg=="],
 
-    "@tanstack/ai-groq": ["@tanstack/ai-groq@1.2.0", "", { "dependencies": { "@tanstack/ai-utils": "1.2.0", "@tanstack/openai-base": "1.5.0", "openai": "7.82.1" }, "peerDependencies": { "@tanstack/ai": "^1.15.0" } }, "sha512-ceMvM0nPvKtKhDHD+sxKD551mnOa7CCPSzHAVJmKUaKE7fzaUEMm+sgA1BjWxEFCYD1tXyRHJfoTRllZKb/zbg=="],
+    "@tanstack/ai-openai": ["@tanstack/ai-openai@1.5.0", "", { "dependencies": { "@tanstack/ai-utils": "^1.2.0", "@tanstack/openai-base": "^1.4.0", "openai": "^7.30.0" }, "peerDependencies": { "@tanstack/ai": "^1.15.0" } }, "sha512-JWieJupc9fxrbORfsr/lMfURo4YWk94iD/xZ751QElF6Fqm6CMERW0QocnPumGowuOS50DDxf9QTfO8riHUqlw=="],
 
     "@tanstack/ai-utils": ["@tanstack/ai-utils@1.2.0", "", {}, "sha512-qIq7PMGwo9G6KBxh0XwJeT/LI88exq0ixbq+seMrEW6Mpz3rAOaxcqf6lT5gBndaWG9Ede8QdCzVcmL2dldQDg=="],
 

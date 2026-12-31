@@ -4,10 +4,13 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 
 import type { WorkspaceObject } from "./src/workspace-object.ts";
 
 const optional = (name: string) => Config.String(name).pipe(Config.withDefault(""));
+const optionalSecret = (name: string) =>
+  Config.Redacted(name).pipe(Config.withDefault(Redacted.make("")));
 
 /** Where users open the app. Passkeys are bound to its hostname, so a deployment has to choose it. */
 const appUrl = Effect.gen(function* () {
@@ -58,7 +61,8 @@ export default Alchemy.Stack(
         BETTER_AUTH_URL: url.origin,
         BETTER_AUTH_SECRET: authSecret,
         COOKIE_SECRET: cookieSecret,
-        GROQ_API_KEY: Config.Redacted("GROQ_API_KEY"),
+        AI_PROVIDERS: optionalSecret("AI_PROVIDERS"),
+        GROQ_API_KEY: optionalSecret("GROQ_API_KEY"),
         GROQ_BASE_URL: optional("GROQ_BASE_URL"),
         COACH_MODEL: optional("COACH_MODEL"),
         DAILY_TOKEN_BUDGET: optional("DAILY_TOKEN_BUDGET"),

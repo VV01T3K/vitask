@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import { Settings } from "./config.ts";
 import { Events, SharedBudget } from "./host.ts";
 import { newId } from "./ids.ts";
-import { Model } from "./model.ts";
+import { type LanguageModel, Models } from "./model.ts";
 import { Store } from "./store.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -45,7 +45,7 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
   make: Effect.gen(function* () {
     const store = yield* Store;
     const events = yield* Events;
-    const model = yield* Model;
+    const models = yield* Models;
     const settings = yield* Settings;
     const shared = yield* SharedBudget;
     /** What the requests under way may cost: they are only in the log once they are answered. */
@@ -62,6 +62,7 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
 
     const log = Effect.fnUntraced(function* (
       assignment: Assignment,
+      model: LanguageModel,
       result: Pick<TurnLogEntry, "outcome"> & Partial<TurnLogEntry>,
     ) {
       const turn: TurnLogEntry = {
@@ -84,30 +85,42 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
       yield* events.publish({ type: "budget.updated", budget: yield* budget });
     });
 
-    /** Always gives a text: over budget, on a provider error or an empty answer it is the fallback. */
+    /** Always gives a text: over budget, or when no model gives a usable answer, it is the fallback. */
     const write = Effect.fn("Writer.write")(function* (
       assignment: Assignment,
     ): Effect.fn.Return<Written> {
-      const fallback: Written = { text: assignment.fallback, source: "fallback" };
+      for (const model of models) {
+        const text = yield* attempt(assignment, model);
+        if (text === undefined) break;
+        if (text !== "") return { text, source: "ai" };
+      }
+      return { text: assignment.fallback, source: "fallback" };
+    });
+
+    /** Asks one model, within the workspace's budget. No answer is an empty text, no budget is none at all. */
+    const attempt = Effect.fnUntraced(function* (assignment: Assignment, model: LanguageModel) {
       const most = mostTokens(assignment.system, assignment.prompt);
       const { tokensUsedToday, dailyTokenLimit } = yield* budget;
       if (tokensUsedToday + underWay + most > dailyTokenLimit) {
-        yield* log(assignment, { outcome: "budget_exhausted", costUsd: 0 });
-        return fallback;
+        yield* log(assignment, model, { outcome: "budget_exhausted", costUsd: 0 });
+        return undefined;
       }
       underWay += most;
-      return yield* ask(assignment, most).pipe(
-        Effect.map((text) => (text === "" ? fallback : { text, source: "ai" as const })),
+      return yield* ask(assignment, model, most).pipe(
         Effect.ensuring(Effect.sync(() => void (underWay -= most))),
       );
     });
 
-    /** Asks the model, within the budget that all workspaces share. Without an answer the text is empty. */
-    const ask = Effect.fnUntraced(function* (assignment: Assignment, most: number) {
+    /** Asks one model, within the budget that all workspaces share. */
+    const ask = Effect.fnUntraced(function* (
+      assignment: Assignment,
+      model: LanguageModel,
+      most: number,
+    ) {
       if (!(yield* shared.reserve(most))) {
         const error = "The app's AI budget for today is spent.";
-        yield* log(assignment, { outcome: "budget_exhausted", costUsd: 0, error });
-        return "";
+        yield* log(assignment, model, { outcome: "budget_exhausted", costUsd: 0, error });
+        return undefined;
       }
       const { system, prompt } = assignment;
       const startedAt = yield* Clock.currentTimeMillis;
@@ -118,18 +131,18 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
       if (result._tag === "Failure") {
         yield* shared.giveBack(most);
         const error = result.failure.message.slice(0, MAX_ERROR_LENGTH);
-        yield* log(assignment, { outcome: "error", latencyMs, error });
+        yield* log(assignment, model, { outcome: "error", latencyMs, error });
         return "";
       }
       if (result.success._tag === "None") {
         // The provider may still have done the work, so nothing is given back.
         const error = `No answer in ${settings.modelTimeoutMs} ms`;
-        yield* log(assignment, { outcome: "error", latencyMs, error });
+        yield* log(assignment, model, { outcome: "error", latencyMs, error });
         return "";
       }
       const { text, cutOff, ...usage } = result.success.value;
       yield* shared.giveBack(most - usage.inputTokens - usage.outputTokens);
-      yield* log(assignment, { ...usage, latencyMs, outcome: cutOff ? "length" : "ok" });
+      yield* log(assignment, model, { ...usage, latencyMs, outcome: cutOff ? "length" : "ok" });
       return undash(unquote(text.trim()));
     });
 

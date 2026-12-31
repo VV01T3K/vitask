@@ -8,7 +8,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
-import { Coach, ModelError, Store } from "../src/index.ts";
+import { Coach, ModelError, scripted, Store } from "../src/index.ts";
 import { layerDeadAlarm, layerTest, Probe, run, START, withCoach } from "./helpers.ts";
 
 const MINUTE = 60_000;
@@ -170,6 +170,35 @@ describe("the model", () => {
           error: "refused in organization",
         });
       }),
+    ),
+  );
+
+  it(
+    "is the next in the list when the first refuses or says nothing",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        probe.answers.push(new ModelError({ message: "quota used up" }), "  ");
+        for (const title of ["Refused", "Silent", "Answered"]) {
+          const task = yield* coach.createTask({ title });
+          yield* coach.updateTask(task.id, { status: "done" });
+          yield* TestClock.adjust("1 second");
+        }
+        expect((yield* coach.snapshot).hypes).toMatchObject([
+          { message: "From the second.", source: "ai" },
+          { message: "From the second.", source: "ai" },
+          { message: "Hype: nailed it.", source: "ai" },
+        ]);
+        const turns = (yield* coach.turns(10)).toReversed();
+        expect(turns.map((turn) => [turn.model, turn.outcome])).toEqual([
+          ["scripted", "error"],
+          ["second", "ok"],
+          ["scripted", "ok"],
+          ["second", "ok"],
+          ["scripted", "ok"],
+        ]);
+      }),
+      { next: [scripted(() => "From the second.", "second")] },
     ),
   );
 

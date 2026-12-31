@@ -1,4 +1,5 @@
-import { DEFAULT_SETTINGS, groq, GROQ_MODELS } from "@vitask/coach";
+import { compatible, DEFAULT_MODEL, DEFAULT_SETTINGS, groq } from "@vitask/coach";
+import { STRICT } from "@vitask/protocol";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -20,7 +21,9 @@ export interface Env {
   readonly BETTER_AUTH_URL: string;
   readonly BETTER_AUTH_SECRET: string;
   readonly COOKIE_SECRET: string;
-  readonly GROQ_API_KEY: string;
+  /** The models that write the coach's texts, in the order they are tried (`AiProviders`). Replaces the Groq ones. */
+  readonly AI_PROVIDERS?: string;
+  readonly GROQ_API_KEY?: string;
   /** Another address for Groq's API, for a stand-in server in tests. */
   readonly GROQ_BASE_URL?: string;
   readonly COACH_MODEL?: string;
@@ -72,6 +75,42 @@ const Auth: Config.Config<AuthSettings> = Config.all({
 
 export const authSettings = (env: Env) => read(env, Auth);
 
+const Price = Schema.Struct({ input: Schema.Finite, output: Schema.Finite });
+
+/** The value of AI_PROVIDERS, as JSON; the fields are those of `Provider` in packages/coach/src/model.ts. */
+const AiProviders = Schema.fromJsonString(
+  Schema.NonEmptyArray(
+    Schema.Struct({
+      name: Schema.NonEmptyString,
+      url: Schema.NonEmptyString,
+      key: Schema.NonEmptyString,
+      model: Schema.NonEmptyString,
+      options: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+      price: Schema.optionalKey(Price),
+    }),
+  ),
+);
+
+const Groq = Config.all({
+  key: secret("GROQ_API_KEY"),
+  model: Config.String("COACH_MODEL").pipe(Config.withDefault(DEFAULT_MODEL)),
+  url: Config.String("GROQ_BASE_URL").pipe(Config.withDefault("")),
+}).pipe(Config.map((options) => [groq(options)]));
+
+/** The list in AI_PROVIDERS, or just Groq. */
+const Models = Config.String("AI_PROVIDERS").pipe(
+  Config.withDefault(""),
+  Config.flatMap((json) => {
+    if (json === "") return Groq;
+    const providers = Schema.decodeUnknownOption(AiProviders, STRICT)(json);
+    if (providers._tag === "Some") return Config.succeed(providers.value.map(compatible));
+    // Without details: they could quote a key, and visitors see this message.
+    const message =
+      "AI_PROVIDERS is not a JSON list of { name, url, key, model, options?, price? }";
+    return Config.fail(new ConfigProvider.SourceError({ message }));
+  }),
+);
+
 const Coaching = Config.all({
   settings: Config.all({
     dailyTokenBudget: count("DAILY_TOKEN_BUDGET", DEFAULT_SETTINGS.dailyTokenBudget),
@@ -85,21 +124,15 @@ const Coaching = Config.all({
     modelTimeoutMs: Config.succeed(DEFAULT_SETTINGS.modelTimeoutMs),
   }),
   sharedDailyTokens: count("SHARED_DAILY_TOKEN_BUDGET", 200_000),
-  model: Config.all({
-    model: Config.schema(Schema.Literals(GROQ_MODELS), "COACH_MODEL").pipe(
-      Config.withDefault("openai/gpt-oss-120b" as const),
-    ),
-    apiKey: secret("GROQ_API_KEY"),
-    baseUrl: Config.String("GROQ_BASE_URL").pipe(Config.withDefault("")),
-  }),
+  models: Models,
 });
 
-/** The coach's limits and its model, as this deployment sets them. */
+/** The coach's limits and its models, as this deployment sets them. */
 export const coaching = (env: Env) =>
   read(env, Coaching).pipe(
-    Effect.map(({ settings, sharedDailyTokens, model }) => ({
+    Effect.map(({ settings, sharedDailyTokens, models }) => ({
       settings,
       shared: sharedBudget(env.DB, sharedDailyTokens),
-      model: groq(model),
+      models,
     })),
   );

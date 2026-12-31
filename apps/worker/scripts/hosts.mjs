@@ -43,7 +43,8 @@ export async function standInForGroq({ answer, delayMs = 0 }) {
     response.setHeader("content-type", "text/event-stream");
     response.end(
       chunk({ delta: { role: "assistant", content: answer(prompt) } }) +
-        chunk({ finish_reason: "stop" }, { x_groq: { id: "stand-in", usage } }) +
+        chunk({ finish_reason: "stop" }) +
+        `data: ${JSON.stringify({ id: "stand-in", object: "chat.completion.chunk", created: 1, model, choices: [], usage })}\n\n` +
         "data: [DONE]\n\n",
     );
   }).listen(0, "127.0.0.1");

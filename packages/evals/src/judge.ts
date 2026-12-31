@@ -1,4 +1,4 @@
-import type { Model } from "@vitask/coach";
+import type { LanguageModel } from "@vitask/coach";
 import * as Effect from "effect/Effect";
 
 import type { CaseRun, EvalCase, JudgeVerdict } from "./types.ts";
@@ -77,7 +77,7 @@ export type JudgeResult = { verdict: JudgeVerdict; tokens: number; costUsd: numb
 
 /** Asks the judge, once more if its first reply holds no verdict; rejects when the judge cannot be reached. */
 export async function judge(
-  model: Model["Service"],
+  model: LanguageModel,
   testCase: EvalCase,
   run: CaseRun,
 ): Promise<JudgeResult> {

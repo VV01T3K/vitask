@@ -49,11 +49,11 @@ export class WorkspaceObject extends DurableObject<Env> {
       }),
       Layer.succeed(Events, { publish: (event) => Effect.sync(() => this.#broadcast(event)) }),
       Layer.unwrap(
-        Effect.map(coaching(env), ({ settings, shared, model }) =>
+        Effect.map(coaching(env), ({ settings, shared, models }) =>
           Layer.mergeAll(
             Layer.succeed(Settings, settings),
             Layer.succeed(SharedBudget, shared),
-            layerModel(model),
+            layerModel(...models),
           ),
         ),
       ),
