@@ -218,6 +218,21 @@ try {
   );
 
   if (groq)
+    await step("the user says how much time they have and gets a task that fits", async () => {
+      const time = page.getByRole("group", { name: "Time you have" });
+      // The other tasks were guessed at half an hour too, this one is urgent.
+      await time.getByRole("button", { name: "30m" }).click();
+      const pick = page.getByRole("status").filter({ hasText: "· 30m" });
+      await pick.filter({ hasText: "Reply to the design review" }).waitFor({ timeout: 10_000 });
+      await page.screenshot({ path: join(shots, "free-time.png") });
+      await page.getByRole("button", { name: "Something else" }).click();
+      await pick.filter({ hasText: "Prepare the demo" }).waitFor();
+      await time.getByRole("button", { name: "5m", exact: true }).click();
+      await page.getByText("No open task is known to fit in 5m.").waitFor();
+      await time.getByRole("button", { name: "5m", exact: true }).click();
+    });
+
+  if (groq)
     await step("the coach suggests what to start a session with", async () => {
       const visitor = await browser.newContext({ viewport: { width: 375, height: 700 } });
       const fresh = await visitor.newPage();
