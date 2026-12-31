@@ -2,6 +2,7 @@ import * as SqliteClient from "@effect/sql-sqlite-do/SqliteClient";
 import {
   Agent,
   Alarm,
+  BudgetRefused,
   Coach,
   Decisions,
   Events,
@@ -11,6 +12,7 @@ import {
 } from "@vitask/coach";
 import {
   ClientMessage,
+  HUMAN_PATH,
   invalidInput,
   PROTOCOL_VERSION,
   type ServerMessage,
@@ -29,6 +31,7 @@ import { applyMigrations } from "./d1-migrations.ts";
 import { type Env, workspaceSettings } from "./env.ts";
 import { Expiry } from "./expiry.ts";
 import { apiError } from "./http.ts";
+import { Human } from "./human.ts";
 import { admission, closeSocket, openSockets, socketTag } from "./sockets.ts";
 import { type ToolName, TOOLS } from "./tools.ts";
 import { countedFor, sharedBudget } from "./usage.ts";
@@ -41,6 +44,7 @@ const REQUESTS_PER_MINUTE = 300;
 const MAX_SOCKETS = 30;
 /** Whom the workspace's AI use counts for. Stored, because timers go on while nobody is there. */
 const VISITOR = "visitor";
+const NOT_CHECKED = "The coach uses AI once the check that you are human has passed.";
 const TOO_MANY = "Too many requests. Wait a minute and try again.";
 
 type OpenCoach = {
@@ -58,6 +62,7 @@ type OpenCoach = {
 export class WorkspaceObject extends DurableObject<Env> {
   readonly #settings: Effect.Success<ReturnType<typeof workspaceSettings>>;
   readonly #expiry: Expiry;
+  readonly #human: Human;
   #coach: OpenCoach;
   // In memory: a flood keeps the object there, and one that was evicted had no flood.
   #window = { minute: 0, user: 0, agents: 0 };
@@ -76,6 +81,7 @@ export class WorkspaceObject extends DurableObject<Env> {
       id: ctx.id.name,
       lifetimeMs: this.#settings.lifetimeMs,
     });
+    this.#human = new Human(ctx.storage.kv, this.#settings.turnstile);
     this.#coach = this.#open();
 
     // Answers the clients' keep-alive without waking a hibernating object.
@@ -93,6 +99,7 @@ export class WorkspaceObject extends DurableObject<Env> {
   #open(): OpenCoach {
     const { storage } = this.ctx;
     const { settings, sharedTokens, models, decider } = this.#settings;
+    const budget = sharedBudget(this.env.DB, sharedTokens, () => storage.kv.get<string>(VISITOR));
     const host = Layer.mergeAll(
       SqliteClient.layer({ db: storage.sql, storage }),
       Layer.succeed(Alarm, {
@@ -104,10 +111,14 @@ export class WorkspaceObject extends DurableObject<Env> {
       }),
       Layer.succeed(Events, { publish: (event) => Effect.sync(() => this.#broadcast(event)) }),
       Layer.succeed(Settings, settings),
-      Layer.succeed(
-        SharedBudget,
-        sharedBudget(this.env.DB, sharedTokens, () => storage.kv.get<string>(VISITOR)),
-      ),
+      Layer.succeed(SharedBudget, {
+        reserve: (tokens) =>
+          Effect.suspend(() =>
+            this.#human.passed
+              ? budget.reserve(tokens)
+              : Effect.fail(new BudgetRefused({ message: NOT_CHECKED })),
+          ),
+      }),
       Layer.succeed(Decisions, decider),
       layerModel(...models),
     );
@@ -161,10 +172,15 @@ export class WorkspaceObject extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     if (!this.#admit("user")) return apiError("rate_limited", TOO_MANY);
     this.#countFor(countedFor(request));
-    // The one path on which the Worker says what lets a connection in.
-    return new URL(request.url).pathname === WS_PATH
-      ? this.#acceptSocket(request)
-      : this.#coach.api.handler(request);
+    switch (new URL(request.url).pathname) {
+      // The one path on which the Worker says what lets a connection in.
+      case WS_PATH:
+        return this.#acceptSocket(request);
+      case HUMAN_PATH:
+        return this.#human.answer(request);
+      default:
+        return this.#coach.api.handler(request);
+    }
   }
 
   /** Runs a tool for one of the user's agents. `input` has been checked against the tool's schema (mcp.ts). */

@@ -1,8 +1,9 @@
 # Browser security for the web app's files, applied by the asset server on Cloudflare and in the container. What the
 # Worker answers itself gets its headers in apps/worker/src/http.ts.
+# challenges.cloudflare.com is Turnstile, the check that a visitor is human (src/lib/turnstile.ts).
 # Styles may be inline because the toasts and the theme change add <style> elements.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

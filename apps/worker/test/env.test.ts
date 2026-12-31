@@ -78,3 +78,20 @@ it("a wrong decision model is refused, without quoting its key", async () => {
   expect(wrong).toContain("AI_DECIDER is not a JSON object");
   expect(wrong).not.toContain("sk-secret");
 });
+
+it("half a Turnstile key pair is refused, not taken as no check", async () => {
+  const turnstile = (keys: Partial<Env>) =>
+    Effect.runPromise(
+      workspaceSettings({ GROQ_API_KEY: "k", ...keys } as Env).pipe(
+        Effect.map(({ turnstile }) => turnstile),
+        Effect.catch((error) => Effect.succeed(error.message)),
+      ),
+    );
+  expect(await turnstile({})).toBeNull();
+  expect(await turnstile({ TURNSTILE_SITE_KEY: "a", TURNSTILE_SECRET_KEY: "b" })).toEqual({
+    siteKey: "a",
+    secretKey: "b",
+  });
+  for (const half of [{ TURNSTILE_SITE_KEY: "a" }, { TURNSTILE_SECRET_KEY: "b" }])
+    expect(await turnstile(half)).toContain("or neither");
+});

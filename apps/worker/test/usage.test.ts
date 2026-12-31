@@ -24,7 +24,7 @@ function database() {
 
 const at =
   (time: number) =>
-  <A>(effect: Effect.Effect<A>) =>
+  <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.runPromise(
       TestClock.setTime(time).pipe(Effect.andThen(effect), Effect.provide(TestClock.layer())),
     );
@@ -35,16 +35,18 @@ describe("the AI budget of all workspaces together", () => {
   const open = (d1: D1Database, total: number, perAddress = total, visitor?: string) =>
     sharedBudget(d1, { total, perAddress }, () => visitor);
   const took = (budget: ReturnType<typeof open>, tokens: number, time = NOON) =>
-    at(time)(budget.reserve(tokens)).then((reserved) => reserved !== null);
+    at(time)(Effect.isSuccess(budget.reserve(tokens)));
 
   it("never goes over the limit, and has room again for what is given back", async () => {
     const budget = open(database().d1, 1_000);
     const reserved = await at(NOON)(
-      Effect.forEach([1, 2, 3, 4, 5], () => budget.reserve(300), { concurrency: "unbounded" }),
+      Effect.forEach([1, 2, 3, 4, 5], () => Effect.option(budget.reserve(300)), {
+        concurrency: "unbounded",
+      }),
     );
-    expect(reserved.map((one) => one !== null)).toEqual([true, true, true, false, false]);
+    expect(reserved.map(({ _tag }) => _tag === "Some")).toEqual([true, true, true, false, false]);
     expect(await took(budget, 100)).toBe(true);
-    await at(NOON)(reserved[0]!.giveBack(250));
+    if (reserved[0]?._tag === "Some") await at(NOON)(reserved[0].value.giveBack(250));
     expect(await took(budget, 251)).toBe(false);
     expect(await took(budget, 250)).toBe(true);
   });
@@ -67,7 +69,7 @@ describe("the AI budget of all workspaces together", () => {
     // What it was refused is not missing for the others.
     expect(rows()).toMatchObject([{ amount: 300 }, { amount: 300 }]);
     expect(await took(open(d1, 1_000, 300, "someone"), 300)).toBe(true);
-    await at(NOON)(first!.giveBack(200));
+    await at(NOON)(first.giveBack(200));
     expect(await took(bot[1], 200)).toBe(true);
   });
 

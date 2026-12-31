@@ -1,6 +1,6 @@
 // Limits for the deployment as a whole, counted in D1 because no single workspace object sees the other ones.
 import { normalizeIP } from "@better-auth/core/utils/ip";
-import type { SharedBudget } from "@vitask/coach";
+import { BudgetRefused, type SharedBudget } from "@vitask/coach";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
@@ -79,7 +79,7 @@ export function sharedBudget(
       const visitor = address();
       const total = { key: AI_TOKENS, period };
       const own = visitor === undefined ? undefined : { key: `${AI_TOKENS}:${visitor}`, period };
-      return yield* Effect.promise(async () => {
+      const reserved = yield* Effect.promise(async () => {
         // The visitor's share first, so that one who has none left takes nothing from the others.
         if (own && !(await take(db, own, tokens, limits.perAddress))) return null;
         if (!(await take(db, total, tokens, limits.total))) {
@@ -93,6 +93,12 @@ export function sharedBudget(
             ),
         };
       });
+      return (
+        reserved ??
+        (yield* new BudgetRefused({
+          message: "Today's AI budget of the app, or of your network, is spent.",
+        }))
+      );
     }),
   };
 }

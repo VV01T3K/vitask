@@ -1,5 +1,6 @@
 import type { ServerEvent } from "@vitask/protocol";
 import * as Context from "effect/Context";
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 
 /**
@@ -11,6 +12,11 @@ export class Alarm extends Context.Service<
   { readonly set: (at: number | null) => Effect.Effect<void> }
 >()("@vitask/coach/Alarm") {}
 
+/** Why there is no AI for a request now. The user sees `message` in the activity log. */
+export class BudgetRefused extends Data.TaggedError("BudgetRefused")<{
+  readonly message: string;
+}> {}
+
 export type Reservation = { readonly giveBack: (tokens: number) => Effect.Effect<void> };
 
 /**
@@ -19,8 +25,8 @@ export type Reservation = { readonly giveBack: (tokens: number) => Effect.Effect
  * much of it one visitor gets. One that provides nothing sets no limit.
  */
 export const SharedBudget = Context.Reference<{
-  /** Sets tokens aside, or answers null when the day's budget has no room for them. */
-  readonly reserve: (tokens: number) => Effect.Effect<Reservation | null>;
+  /** Sets tokens aside, or says why not. */
+  readonly reserve: (tokens: number) => Effect.Effect<Reservation, BudgetRefused>;
 }>("@vitask/coach/SharedBudget", {
   defaultValue: () => ({ reserve: () => Effect.succeed({ giveBack: () => Effect.void }) }),
 });

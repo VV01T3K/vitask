@@ -65,6 +65,8 @@ export default Alchemy.Stack(
         AI_DECIDER: optionalSecret("AI_DECIDER"),
         GROQ_API_KEY: optionalSecret("GROQ_API_KEY"),
         GROQ_BASE_URL: optional("GROQ_BASE_URL"),
+        TURNSTILE_SITE_KEY: optional("TURNSTILE_SITE_KEY"),
+        TURNSTILE_SECRET_KEY: optionalSecret("TURNSTILE_SECRET_KEY"),
         COACH_MODEL: optional("COACH_MODEL"),
         DAILY_TOKEN_BUDGET: optional("DAILY_TOKEN_BUDGET"),
         SHARED_DAILY_TOKEN_BUDGET: optional("SHARED_DAILY_TOKEN_BUDGET"),

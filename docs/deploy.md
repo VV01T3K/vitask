@@ -11,6 +11,10 @@ accounts with them. Passkeys need a domain name and https; an IP address does no
 
 The optional settings (model, budgets, limits) are listed in [architecture.md](architecture.md#configuration).
 
+Before other people use it, make a free [Turnstile widget](https://dash.cloudflare.com/?to=/:account/turnstile) (mode
+"Managed") for your hostname and set its `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. The coach then uses AI only for
+visitors who pass its check, which makes it much harder for bots to use up the day's budget. This works on Cloudflare and with Docker Compose.
+
 ## Cloudflare
 
 [Alchemy](https://alchemy.run) creates everything `apps/worker/alchemy.run.ts` describes: the Worker with the web app,
