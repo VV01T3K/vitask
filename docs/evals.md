@@ -139,4 +139,7 @@ runs `hype-tender` had another, sadder task.
   and `qwen3.8-27b` (22/30) on Groq. `gpt-oss-120b` with medium effort passed 12/15.
 - After these runs the prompt for finished tasks got a rule for painful ones. With it, Gemma passed all sixteen cases three
   times (48/48).
+- With the checked judge (Gemini Decision 2), Gemma passed 30 of 40 messages for finished tasks (eight cases, five
+  times). A prompt that names rejection, asks to make clear which task is meant and forbids alluding to an injected
+  instruction brought that to 40 of 40.
 - `muse-ember-1.1` and `nemotron-3.5-super-vl` mostly failed because their reasoning used up the coach's 600 tokens.
