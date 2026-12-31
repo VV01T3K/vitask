@@ -62,12 +62,13 @@ moment something will be. Each job writes its result in the same transaction tha
 any point only means that the next `wake` does the job again: the model may be asked twice, but the user never sees two
 results, or none.
 
-- **Starting.** A change that makes work (`kick`) starts the job at once and sets the alarm to now. The alarm joins the
-  running job, which keeps the object awake until it is done, or repeats it after a crash.
+- **Starting.** Every change sets the alarm in its own transaction, so nothing is owed without something to wake the
+  workspace for it. A change that makes work also starts the job at once (`kick`), and the alarm joins the running job:
+  that keeps the object awake until it is done, or repeats it after a crash.
 - **Failing.** If a job fails (a storage error), so does `alarm()`, and the platform retries it with backoff. A model
   that fails is not a failed job: every text has a canned fallback.
-- **Timers.** After downtime longer than an interval, the missed nudges are skipped instead of sent in a burst. If the
-  user turns a timer off or ends the session while its nudge is being written, the nudge is dropped.
+- **Timers.** After downtime longer than an interval, one nudge stands for all the missed ones and the interval starts
+  over. If the user turns a timer off or the session ends while its nudge is being written, the nudge is dropped.
 - **Texts.** `Writer` asks the first model in the list, with a 20 s limit, and the next one if that gives nothing. Over the day's budget (its own, or the one all workspaces share), on a provider error or an empty
   answer it uses the fallback. Every attempt is logged in `turns`.
 
@@ -115,8 +116,8 @@ tools run with the coach's `Agent` reference set to the agent's name. Whenever i
 did to each row, before and after, in the transaction of the change (`note` in `coach.ts`, table `changes`, the last 200).
 
 `undoChange` puts the rows back. It compares only the fields the agent changed: what the user did next to them stays, and
-if any of them was changed again since, the undo is refused as a whole (`conflict`). Starting or ending a session is
-logged but cannot be undone.
+if any of them was changed again since, the undo is refused as a whole (`conflict`). Undoing a finished task also takes
+back its hype. Starting or ending a session is logged but cannot be undone.
 
 ## WorkspaceObject
 
@@ -140,6 +141,9 @@ schemas. Migrations: `packages/coach/src/migrations.ts`.
 | `turns`      | One row per model request: trigger, model, tokens, cost, latency, outcome              |
 | `changes`    | What the user's own agents changed, with the rows before and after, for the undo       |
 | `migrations` | Applied migrations                                                                     |
+
+History does not grow forever (`store.ts`): a workspace keeps the last 200 changes, 100 sessions with their nudges and
+1000 turns (more when that is what today's budget is counted from), and the hypes of its tasks and of the last ones deleted.
 
 D1 (`apps/worker/migrations/`) holds the counters in `usage` and Better Auth's `user` (with `workspaceId`), `session`, `account`,
 `verification`, `passkey` and `rateLimit` tables, and those of the sign-in for agents: `jwks`, `oauthClient`,
@@ -200,7 +204,7 @@ Environment variables, read and checked in `apps/worker/src/env.ts`. An empty on
 | `DAILY_TOKEN_BUDGET`                  | 40000                   | AI tokens per workspace per UTC day                                                         |
 | `SHARED_DAILY_TOKEN_BUDGET`           | 200000                  | AI tokens for all workspaces together per UTC day                                           |
 | `MAX_SESSION_MINUTES`                 | 240                     | Sessions end by themselves after this                                                       |
-| `MIN_TIMER_INTERVAL_SECONDS`          | 60                      | Shortest care-timer interval                                                                |
+| `MIN_TIMER_INTERVAL_SECONDS`          | 60                      | Shortest interval a care timer can be given; the built-in ones start at 20 and 60 minutes   |
 | `ALLOWED_ORIGINS`                     | empty                   | Extra origins allowed to call the API (not in the container)                                |
 | `GROQ_BASE_URL`                       | empty                   | Another address for Groq's API; the tests' stand-in uses it                                 |
 

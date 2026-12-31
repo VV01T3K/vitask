@@ -8,7 +8,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
-import { Coach, ModelError, scripted, Store } from "../src/index.ts";
+import { Alarm, Coach, DEFAULT_SETTINGS, ModelError, scripted, Store } from "../src/index.ts";
 import { layerDeadAlarm, layerTest, Probe, run, START, withCoach } from "./helpers.ts";
 
 const MINUTE = 60_000;
@@ -312,6 +312,23 @@ describe("care timers", () => {
   );
 
   it(
+    "send no nudge once the session has reached its maximum",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        yield* coach.startSession();
+        yield* TestClock.adjust(25 * MINUTE);
+        expect(probe.of("nudge")).toEqual([]);
+        expect((yield* coach.snapshot).session).toMatchObject({
+          status: "ended",
+          endedAt: START + 20 * MINUTE + 5_000,
+        });
+      }),
+      { modelSeconds: 10, settings: { maxSessionMs: 20 * MINUTE + 5_000 } },
+    ),
+  );
+
+  it(
     "refuse an interval below the minimum",
     withCoach(
       Effect.fnUntraced(function* () {
@@ -379,14 +396,17 @@ describe("sessions", () => {
   it(
     "give the user an answer before a slow debrief is done, and still write it",
     withCoach(
-      Effect.fnUntraced(function* () {
+      Effect.fnUntraced(function* (probe) {
         const coach = yield* Coach;
         yield* coach.startSession();
         const ending = yield* Effect.forkChild(coach.endSession(3_000));
+        while (probe.questions.length === 0) yield* TestClock.adjust(0); // until it is under way
         yield* TestClock.adjust("3 seconds");
         expect((yield* Fiber.join(ending)).status).toBe("wrapping_up");
+        expect((yield* Effect.flip(coach.startSession())).error.code).toBe("conflict");
         yield* TestClock.adjust("7 seconds");
         expect((yield* coach.snapshot).session?.status).toBe("ended");
+        expect((yield* coach.startSession()).status).toBe("active");
       }),
       { modelSeconds: 10 },
     ),
@@ -464,9 +484,118 @@ describe("after a crash", () => {
               60 * MINUTE,
               20 * MINUTE,
             ]);
-            expect(alarms.at(-1)).toBe(START + 90 * MINUTE + 1_000);
+            // A full interval of the shorter timer, not one of the fires it missed.
+            expect(alarms.at(-1)).toBe(START + 110 * MINUTE);
           }),
         );
+      }),
+    ),
+  );
+
+  it(
+    "a session that ran out meanwhile ends when it should have",
+    withFile((filename) =>
+      Effect.gen(function* () {
+        yield* life(filename, (coach) => coach.startSession());
+        yield* TestClock.adjust("1 day");
+        yield* life(
+          filename,
+          Effect.fnUntraced(function* (coach, probe) {
+            yield* coach.wake;
+            const { session } = yield* coach.snapshot;
+            expect(session).toMatchObject({
+              status: "ended",
+              endReason: "max_length",
+              endedAt: START + DEFAULT_SETTINGS.maxSessionMs,
+            });
+            expect(probe.questions.at(-1)!.prompt).toContain('"focusMinutes":240');
+            expect(probe.of("nudge")).toEqual([]);
+          }),
+        );
+      }),
+    ),
+  );
+
+  it("nothing is owed without an alarm: a change that cannot set it is not made", () => {
+    let broken = false;
+    const alarm = Layer.succeed(Alarm, {
+      set: () => Effect.suspend(() => (broken ? Effect.die("no alarm") : Effect.void)),
+    });
+    return run(
+      Effect.gen(function* () {
+        const coach = yield* Coach;
+        const task = yield* coach.createTask({ title: "Owed" });
+        broken = true;
+        expect((yield* Effect.exit(coach.updateTask(task.id, { status: "done" })))._tag).toBe(
+          "Failure",
+        );
+        expect((yield* Effect.exit(coach.startSession()))._tag).toBe("Failure");
+        expect(yield* coach.snapshot).toMatchObject({
+          tasks: [{ status: "open" }],
+          hypes: [],
+          session: null,
+        });
+      }).pipe(Effect.provide(layerTest(new Probe()).pipe(Layer.provide(alarm)))),
+    );
+  });
+});
+
+describe("history", () => {
+  it(
+    "keeps the last sessions and turns, and what the day's budget is counted from",
+    withCoach(
+      Effect.fnUntraced(function* () {
+        const coach = yield* Coach;
+        const store = yield* Store;
+        const first = yield* coach.startSession();
+        yield* TestClock.adjust("20 minutes");
+        yield* coach.endSession();
+        expect(yield* store.nudges(first.id)).toHaveLength(1);
+        const turn = (yield* coach.turns(1))[0]!;
+        const midnight = START - 9 * 60 * MINUTE;
+        const add = (count: number, change: { at: number; inputTokens: number }) =>
+          Effect.forEach(Array.from({ length: count }), () =>
+            store.insertTurn(
+              { ...turn, id: crypto.randomUUID(), outputTokens: 0, ...change },
+              midnight,
+            ),
+          );
+        yield* add(150, { at: midnight - 1, inputTokens: 5 });
+        yield* add(100, { at: midnight, inputTokens: 7 });
+        yield* add(1_200, { at: midnight, inputTokens: 0 });
+        // The two of the session and the hundred that cost something today, next to the last thousand.
+        expect(yield* coach.turns(2_000)).toHaveLength(1_102);
+        expect(yield* store.tokensSince(midnight)).toBeGreaterThan(700);
+
+        for (let i = 0; i < 100; i++) {
+          yield* coach.startSession();
+          yield* coach.endSession();
+        }
+        expect(yield* store.session(first.id)).toBeUndefined();
+        expect(yield* store.nudges(first.id)).toEqual([]);
+      }),
+    ),
+  );
+
+  it(
+    "keeps the hypes of tasks that exist, and those of the last ones deleted",
+    withCoach(
+      Effect.fnUntraced(function* () {
+        const coach = yield* Coach;
+        const store = yield* Store;
+        const finish = Effect.fnUntraced(function* (title: string) {
+          const { id } = yield* coach.createTask({ title });
+          yield* coach.updateTask(id, { status: "done" });
+          yield* TestClock.adjust("1 second");
+          return id;
+        });
+        const kept = yield* finish("Kept");
+        const old = yield* finish("Old");
+        yield* coach.deleteTask(old);
+        for (let i = 0; i < 201; i++) yield* coach.deleteTask(yield* finish(`Task ${i}`));
+        expect(yield* store.hype(kept)).toBeDefined();
+        expect(yield* store.hype(old)).toBeUndefined();
+        expect(yield* store.hypes(500)).toHaveLength(202);
       }),
     ),
   );

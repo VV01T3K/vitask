@@ -64,7 +64,7 @@ ${Object.entries(TOOLS)
   .map(([name, { description }]) => `- \`${name}\`: ${description}`)
   .join("\n")}
 
-What an agent changes applies at once; the user sees it and can undo it.
+What an agent changes applies at once; the user sees it and can undo changes to tasks and timers.
 
 ## Access
 

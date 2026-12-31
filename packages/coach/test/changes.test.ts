@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { AgentChange, Snapshot } from "@vitask/protocol";
+import { type AgentChange, LIMITS, type Snapshot } from "@vitask/protocol";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -177,6 +177,50 @@ describe("undo", () => {
         expect(refused.error.message).toContain('"One" was changed');
         expect((yield* coach.snapshot).tasks).toHaveLength(3);
       }),
+    ),
+  );
+
+  it(
+    "does not give a task more steps than it may have",
+    withCoach(
+      Effect.fnUntraced(function* () {
+        const coach = yield* Coach;
+        const steps = Array.from({ length: LIMITS.stepsPerTask }, (_, i) => ({ title: `S${i}` }));
+        const [task, step] = yield* coach.createTasks([{ title: "T", steps }]);
+        yield* asAgent(coach.deleteTask(step!.id));
+        const { id } = yield* latest;
+        yield* coach.createTask({ title: "Another", parentId: task!.id });
+        expect((yield* Effect.flip(coach.undoChange(id))).error.code).toBe("conflict");
+
+        yield* asAgent(coach.deleteTask(task!.id));
+        yield* coach.undoChange((yield* latest).id);
+        expect((yield* coach.snapshot).tasks).toHaveLength(1 + LIMITS.stepsPerTask);
+      }),
+    ),
+  );
+
+  it(
+    "takes back the cheer for a task that was not finished, and saves it for when it is",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const task = yield* coach.createTask({ title: "Report" });
+        yield* asAgent(coach.updateTask(task.id, { status: "done" }));
+        yield* coach.undoChange((yield* latest).id); // while the model is writing
+        yield* TestClock.adjust("5 seconds");
+        expect(probe.of("hype")).toEqual([]);
+
+        yield* coach.updateTask(task.id, { status: "done" });
+        yield* TestClock.adjust("5 seconds");
+        expect(probe.of("hype")).toHaveLength(1);
+
+        // A later change of an agent does not touch the cheer the user got.
+        yield* coach.updateTask(task.id, { status: "open" });
+        yield* asAgent(coach.updateTask(task.id, { status: "done" }));
+        yield* coach.undoChange((yield* latest).id);
+        expect((yield* coach.snapshot).hypes).toHaveLength(1);
+      }),
+      { modelSeconds: 2 },
     ),
   );
 

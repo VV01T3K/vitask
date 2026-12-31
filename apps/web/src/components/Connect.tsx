@@ -172,8 +172,9 @@ export function Connect() {
   return (
     <Page title={`Let ${name} into your workspace?`}>
       <Text>
-        It can see your tasks, timers and focus sessions, and add, change and delete them. What it
-        changes shows up at once, with an Undo, and you can disconnect it at any time under Agents.
+        It can see your tasks, timers and focus sessions, add, change and delete tasks and timers,
+        and start and end sessions. What it does shows up at once, tasks and timers with an Undo,
+        and you can disconnect it at any time under Agents.
       </Text>
       {to ? (
         <Text>

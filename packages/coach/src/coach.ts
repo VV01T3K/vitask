@@ -64,6 +64,16 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     const settings = yield* Settings;
     const running = yield* FiberMap.make<string, void, never>();
 
+    /** Sets the alarm to when the next job is due; for one that is still running that is in the past, so at once. */
+    const setAlarm = Effect.flatMap(store.nextDue, alarm.set);
+
+    /**
+     * Every change goes through this. It sets the alarm in the transaction of the change, so the workspace never owes
+     * something that nothing will wake it for.
+     */
+    const transaction = <A, E, R>(change: Effect.Effect<A, E, R>) =>
+      store.transaction(Effect.tap(change, setAlarm));
+
     // ---------------------------------------------------------------------------------------------------------------
     // Jobs
 
@@ -97,12 +107,13 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         prompt: nudgePrompt({ ...timer, completedThisSession: completed.length }),
         fallback: `${timer.purpose || timer.label}. Stand up, roll your shoulders and take a slow breath before diving back in.`,
       });
-      const fired = yield* store.transaction(
+      const fired = yield* transaction(
         Effect.gen(function* () {
           // While the model was writing, the user may have stopped, changed or deleted the timer, or ended the session.
           const current = yield* store.timer(timer.id);
           if (current?.nextFireAt !== firedAt) return undefined;
           const now = yield* Clock.currentTimeMillis;
+          if (now >= session.maxEndsAt) return undefined; // the next wake ends the session
           const nudge: Nudge = {
             id: newId("nudge"),
             sessionId: session.id,
@@ -113,9 +124,11 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
             firedAt,
           };
           yield* store.insertNudge(nudge);
+          const interval = current.intervalSeconds * 1000;
+          const onTime = firedAt + interval;
           const next = yield* store.updateTimer(timer.id, {
-            // After downtime longer than an interval, the missed fires are skipped instead of sent in a burst.
-            nextFireAt: Math.max(firedAt + current.intervalSeconds * 1000, now + 1000),
+            // After downtime longer than an interval, this one nudge stands for all the missed ones.
+            nextFireAt: onTime > now ? onTime : now + interval,
             updatedAt: now,
           });
           return { nudge, next };
@@ -190,9 +203,6 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       });
     });
 
-    /** Sets the alarm to when the next job is due; for one that is still running that is in the past, so at once. */
-    const setAlarm = Effect.flatMap(store.nextDue, alarm.set);
-
     /**
      * What the alarm runs: does everything that is due, then sets the next alarm. It fails when a job fails, so the
      * host tries again with its own backoff.
@@ -205,9 +215,9 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
 
     /**
      * Runs after every change that can make work. The jobs start at once, next to whatever else is running, and the
-     * alarm backs them up: it keeps the host awake until they are done and repeats them after a crash.
+     * alarm that the change set backs them up: it keeps the host awake until they are done and repeats them after a crash.
      */
-    const kick = Effect.andThen(startDue, setAlarm);
+    const kick = Effect.asVoid(startDue);
 
     // ---------------------------------------------------------------------------------------------------------------
     // The log of what the user's own agents change
@@ -254,7 +264,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
      */
     const undoChange = Effect.fn("Coach.undoChange")(function* (id: string) {
       const now = yield* Clock.currentTimeMillis;
-      const { change, published } = yield* store.transaction(
+      const { change, published } = yield* transaction(
         Effect.gen(function* () {
           const found = yield* store.change(id);
           if (!found) return yield* refuse("not_found", `No change with id ${id}.`);
@@ -271,7 +281,12 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
           for (const { before, after } of found.tasks.toReversed()) {
             if (!after) {
               if (!before) continue;
-              if ((yield* store.tasks).length >= LIMITS.tasksTotal)
+              const tasks = yield* store.tasks;
+              const steps = tasks.filter((task) => task.parentId === before.parentId);
+              if (
+                tasks.length >= LIMITS.tasksTotal ||
+                (before.parentId !== null && steps.length >= LIMITS.stepsPerTask)
+              )
                 return yield* refuse("conflict", "There is no room for this task any more.");
               const task = { ...before, updatedAt: now };
               yield* store.insertTask(task);
@@ -297,6 +312,9 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
               updatedAt: now,
             });
             if (task) undone.push({ type: "task.upserted", task });
+            // It was not finished after all, so finishing it is still worth a cheer.
+            if (fields.includes("status") && after.completedAt !== null)
+              yield* store.deleteHype(after.id, after.completedAt);
           }
           for (const { before } of found.tasks) {
             const parentId = before?.parentId;
@@ -387,7 +405,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     });
 
     const createTask = Effect.fn("Coach.createTask")(function* (input: CreateTaskBody) {
-      const { task, isNew, noted } = yield* store.transaction(
+      const { task, isNew, noted } = yield* transaction(
         Effect.gen(function* () {
           const tasks = yield* store.tasks;
           const existing = tasks.find((other) => other.id === input.id);
@@ -407,7 +425,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
 
     /** Creates several tasks with their steps as one change: all of them, or none. */
     const createTasks = Effect.fn("Coach.createTasks")(function* (inputs: readonly NewTask[]) {
-      const { created, noted } = yield* store.transaction(
+      const { created, noted } = yield* transaction(
         Effect.gen(function* () {
           const tasks = [...(yield* store.tasks)];
           const added: Task[] = [];
@@ -441,7 +459,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     /** Completing a task records when, and has the coach write a short celebration, once per task. */
     const updateTask = Effect.fn("Coach.updateTask")(function* (id: string, body: UpdateTaskBody) {
       const now = yield* Clock.currentTimeMillis;
-      const { task, claimed, noted } = yield* store.transaction(
+      const { task, claimed, noted } = yield* transaction(
         Effect.gen(function* () {
           const before = yield* store.task(id);
           if (!before) return yield* noTask(id);
@@ -485,7 +503,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     });
 
     const deleteTask = Effect.fn("Coach.deleteTask")(function* (id: string) {
-      const { removed, noted } = yield* store.transaction(
+      const { removed, noted } = yield* transaction(
         Effect.gen(function* () {
           const rows = yield* deleteTaskRows(id);
           if (!rows[0]) return yield* noTask(id);
@@ -526,7 +544,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     const createTimer = Effect.fn("Coach.createTimer")(function* (body: CreateTimerBody) {
       yield* checkInterval(body.intervalSeconds);
       const now = yield* Clock.currentTimeMillis;
-      const { timer, noted } = yield* store.transaction(
+      const { timer, noted } = yield* transaction(
         Effect.gen(function* () {
           if ((yield* store.timers).length >= LIMITS.timersTotal)
             return yield* refuse(
@@ -583,7 +601,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     ) {
       yield* checkInterval(body.intervalSeconds);
       const now = yield* Clock.currentTimeMillis;
-      const { timer, noted } = yield* store.transaction(
+      const { timer, noted } = yield* transaction(
         Effect.gen(function* () {
           const before = yield* store.timer(id);
           const updated = before && (yield* changeTimer(before, body, now));
@@ -604,7 +622,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     });
 
     const deleteTimer = Effect.fn("Coach.deleteTimer")(function* (id: string) {
-      const noted = yield* store.transaction(
+      const noted = yield* transaction(
         Effect.gen(function* () {
           const before = yield* store.deleteTimer(id);
           if (!before) return yield* noTimer(id);
@@ -621,12 +639,17 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     // ---------------------------------------------------------------------------------------------------------------
     // Sessions
 
-    /** Starts every timer that is on. A session that is already open is returned as it is. */
+    /** Starts every timer that is on. A session that is already running is returned as it is. */
     const startSession = Effect.fn("Coach.startSession")(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const { session, started, noted } = yield* store.transaction(
+      const { session, started, noted } = yield* transaction(
         Effect.gen(function* () {
           const open = yield* store.openSession;
+          if (open?.status === "wrapping_up")
+            return yield* refuse(
+              "conflict",
+              "The last session is still being wrapped up. Try again in a moment.",
+            );
           if (open) return { session: open, started: undefined };
           const created: Session = {
             id: newId("session"),
@@ -677,11 +700,12 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       endReason: NonNullable<Session["endReason"]>,
     ) {
       const now = yield* Clock.currentTimeMillis;
-      const stopped = yield* store.transaction(
+      const stopped = yield* transaction(
         Effect.gen(function* () {
           const moved = yield* store.moveSession(session.id, "active", {
             status: "wrapping_up",
-            endedAt: now,
+            // The host may have been down when the session ran out.
+            endedAt: Math.min(now, session.maxEndsAt),
             endReason,
           });
           if (!moved) return undefined;
