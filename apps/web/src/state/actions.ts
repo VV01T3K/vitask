@@ -6,6 +6,9 @@ import {
   ConnectedAgentsResponse,
   CreateTaskBody,
   CreateTimerBody,
+  HUMAN_PATH,
+  HumanCheck,
+  type HumanProof,
   invalidInput,
   Nudge,
   Session,
@@ -116,6 +119,13 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
         return toUiError(error);
       }
     },
+
+    /** The key to check with that the visitor is human, or null when the workspace needs no check. */
+    humanCheck: async (): Promise<string | null> =>
+      (await http("GET", HUMAN_PATH, HumanCheck)).siteKey,
+
+    confirmHuman: (token: string): Promise<void> =>
+      http("POST", HUMAN_PATH, Schema.Void, { token } satisfies typeof HumanProof.Type),
 
     addTask(input: typeof CreateTaskBody.Encoded): Promise<UiError | null> {
       const parsed = decodeTask(input);

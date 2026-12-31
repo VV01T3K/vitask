@@ -9,6 +9,7 @@ import { ActivityDrawer } from "./ActivityDrawer.tsx";
 import { AgentsDrawer } from "./AgentsDrawer.tsx";
 import { ConnectionBadge } from "./ConnectionBadge.tsx";
 import { Header } from "./Header.tsx";
+import { HumanCheck } from "./HumanCheck.tsx";
 import { Notifications } from "./Notifications.tsx";
 import { SessionHeader } from "./session/SessionHeader.tsx";
 import { TasksPanel } from "./tasks/TasksPanel.tsx";
@@ -94,6 +95,7 @@ export function Dashboard() {
         )}
       </div>
       {ready ? <Notifications /> : null}
+      {ready ? <HumanCheck /> : null}
       {open === "activity" ? <ActivityDrawer onClose={() => setOpen(null)} /> : null}
       {open === "agents" ? <AgentsDrawer onClose={() => setOpen(null)} /> : null}
     </div>

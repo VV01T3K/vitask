@@ -105,6 +105,16 @@ export const AgentChangesResponse = Schema.Struct({ changes: Schema.Array(AgentC
 /** `GET /api/agents`: the Worker answers it from the accounts database, not the workspace. */
 export const ConnectedAgentsResponse = Schema.Struct({ agents: Schema.Array(ConnectedAgent) });
 
+/** `/api/human`: whether the workspace still needs a check that its visitor is human, before the coach uses AI for it. */
+export const HUMAN_PATH = "/api/human";
+/** The answer to `GET`: the public key to run the check with, or null when none is needed. */
+export const HumanCheck = Schema.Struct({ siteKey: Schema.NullOr(Schema.String) });
+export type HumanCheck = typeof HumanCheck.Type;
+/** The body of `POST`: what the check gave the page. */
+export const HumanProof = Schema.Struct({
+  token: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)),
+});
+
 const BadRequest = failure("bad_request", 400);
 const NotFound = failure("not_found", 404);
 const LimitReached = failure("limit_reached", 409);

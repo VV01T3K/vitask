@@ -81,6 +81,8 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
   (`SHARED_DAILY_TOKEN_BUDGET`, default 200,000), so visitors cannot run up the model's bill. One address gets at most 60,000 of those
   (`ADDRESS_DAILY_TOKEN_BUDGET`), however many workspaces it opens, so one bot cannot use up everyone's. A request reserves the most
   it may cost before it is sent. Budgets reset at midnight UTC.
+- **Human check.** With the keys of a free Cloudflare Turnstile widget, the coach uses AI only for visitors who pass its
+  check, usually without a click. It is off without keys.
 - **Rate limits.** An address can open 20 new workspaces and 20 accounts an hour; a workspace takes 300 requests a minute
   and 30 live connections. Other auth endpoints use Better Auth's rate limiter in D1 (100 requests a minute, 20 for
   passkey routes, and 20 agent apps registering an hour).
@@ -94,7 +96,7 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
   has no tools: the worst a hijacked prompt can do is a strange message in your own workspace.
 - **Same-origin checks.** State-changing requests and WebSocket upgrades must carry the app's own `Origin` (or
   `ALLOWED_ORIGINS`). The anonymous workspace cookie is `HttpOnly`, `SameSite=Lax` and HMAC-signed.
-- **Browser rules.** A Content-Security-Policy allows only the app's own scripts and no framing, for the web app
+- **Browser rules.** A Content-Security-Policy allows only scripts of the app and of Turnstile, and no framing, for the web app
   (`apps/web/public/_headers`) and the API alike. Personal answers are never cached.
 - **Agents.** They sign in over OAuth 2.1 and only reach the workspace of the user who allowed them. Each request checks
   that the user has not disconnected them since. What they change is logged; changes to tasks and timers can be undone.

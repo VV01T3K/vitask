@@ -34,6 +34,9 @@ if (!target) {
     });
   host = await createHost("alchemy", {
     MIN_TIMER_INTERVAL_SECONDS: "2",
+    // Cloudflare's keys for tests: its real script and API, and everyone passes.
+    TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
     ...(groq
       ? {
           GROQ_API_KEY: "not-a-key",
@@ -63,6 +66,14 @@ async function step(name, fn) {
   }
 }
 
+async function until(what, holds) {
+  for (let waited = 0; waited < 15_000; waited += 100) {
+    if (await holds()) return;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  throw new Error(`Waited too long for ${what}`);
+}
+
 let browser;
 try {
   await host?.start();
@@ -85,6 +96,31 @@ try {
     await page.waitForURL(`${base}/dashboard`);
     await page.getByText("live", { exact: true }).waitFor({ timeout: 15_000 });
   });
+
+  if (!target) {
+    await step("Cloudflare finds the visitor human, without a click", async () => {
+      await until("the check to pass", async () => {
+        const { siteKey } = await (await page.request.get(`${base}/api/human`)).json();
+        return siteKey === null;
+      });
+    });
+
+    await step("a visitor who was not checked gets the app, but no AI", async () => {
+      const unchecked = await browser.newContext();
+      await unchecked.route("https://challenges.cloudflare.com/**", (route) => route.abort());
+      const blocked = await unchecked.newPage();
+      await blocked.goto(`${base}/dashboard`);
+      await blocked.getByText("Could not check that you are human").waitFor({ timeout: 10_000 });
+      await blocked.getByRole("textbox", { name: "Add task" }).fill("Not a bot");
+      await blocked.keyboard.press("Enter");
+      await blocked.getByRole("button", { name: "Mark Not a bot complete" }).click();
+      await blocked.getByText("Momentum secured").first().waitFor({ timeout: 10_000 });
+      const { turns } = await (await blocked.request.get(`${base}/api/turns`)).json();
+      if (turns.length === 0 || turns.some(({ outcome }) => outcome !== "budget_exhausted"))
+        throw new Error(JSON.stringify(turns));
+      await unchecked.close();
+    });
+  }
 
   // Slow saves, so the next steps complete a task, and enter another, while one is still on its way.
   await page.route("**/api/tasks", async (route) => {

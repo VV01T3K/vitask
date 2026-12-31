@@ -8,7 +8,15 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
-import { Alarm, Coach, DEFAULT_SETTINGS, ModelError, scripted, Store } from "../src/index.ts";
+import {
+  Alarm,
+  BudgetRefused,
+  Coach,
+  DEFAULT_SETTINGS,
+  ModelError,
+  scripted,
+  Store,
+} from "../src/index.ts";
 import { HYPE_SYSTEM, hypePrompt } from "../src/prompts.ts";
 import { layerDeadAlarm, layerTest, Probe, run, START, withCoach } from "./helpers.ts";
 
@@ -141,7 +149,7 @@ describe("the model", () => {
         left = 100; // other workspaces spent it
         expect(yield* finish("Late")).toMatchObject({
           outcome: "budget_exhausted",
-          error: "Today's AI budget of the app, or of your network, is spent.",
+          error: "Spent.",
         });
         expect(probe.questions).toHaveLength(2);
         expect((yield* coach.snapshot).hypes.at(-1)?.source).toBe("fallback");
@@ -149,10 +157,12 @@ describe("the model", () => {
       {
         shared: {
           reserve: (tokens) =>
-            Effect.sync(() => {
-              if (left < tokens) return null;
+            Effect.suspend(() => {
+              if (left < tokens) return Effect.fail(new BudgetRefused({ message: "Spent." }));
               left -= tokens;
-              return { giveBack: (unused) => Effect.sync(() => void (left += unused)) };
+              return Effect.succeed({
+                giveBack: (unused: number) => Effect.sync(() => void (left += unused)),
+              });
             }),
         },
       },

@@ -24,6 +24,9 @@ export interface Env {
   /** The decision model behind the coach's suggestions (`DecisionProvider`); without it there are none. */
   readonly AI_DECIDER?: string;
   readonly GROQ_API_KEY?: string;
+  /** The keys of a Turnstile widget: with them, the coach uses AI only for visitors who pass its check. */
+  readonly TURNSTILE_SITE_KEY?: string;
+  readonly TURNSTILE_SECRET_KEY?: string;
   /** Another address for Groq's API, for a stand-in server in tests. */
   readonly GROQ_BASE_URL?: string;
   readonly COACH_MODEL?: string;
@@ -139,6 +142,19 @@ const Decider = Config.String("AI_DECIDER").pipe(
   }),
 );
 
+const Turnstile = Config.all({
+  siteKey: Config.String("TURNSTILE_SITE_KEY").pipe(Config.withDefault("")),
+  secretKey: Config.String("TURNSTILE_SECRET_KEY").pipe(Config.withDefault("")),
+}).pipe(
+  Config.flatMap((keys) => {
+    if (keys.siteKey !== "" && keys.secretKey !== "") return Config.succeed(keys);
+    if (keys.siteKey === keys.secretKey) return Config.succeed(null);
+    // With one of them the check would be off, and nobody would notice.
+    const message = "Set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY, or neither";
+    return Config.fail(new ConfigProvider.SourceError({ message }));
+  }),
+);
+
 /** How long a workspace without an account lasts after it was last used. */
 const Lifetime = Config.schema(
   Schema.FiniteFromString.check(Schema.isGreaterThan(0)),
@@ -167,6 +183,7 @@ const Coaching = Config.all({
   }),
   models: Models,
   decider: Decider,
+  turnstile: Turnstile,
   lifetimeMs: Lifetime,
 });
 

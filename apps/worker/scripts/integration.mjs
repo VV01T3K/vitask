@@ -143,7 +143,11 @@ try {
       assert(headers.get("X-Content-Type-Options") === "nosniff", `${path} may be sniffed`);
       if (path.startsWith("/api/"))
         assert(/no-store/.test(headers.get("Cache-Control")), `${path} may be cached`);
-      else assert(policy.includes("script-src 'self';"), `${path} may run any script: ${policy}`);
+      else
+        assert(
+          /script-src 'self' https:\/\/challenges\.cloudflare\.com;/.test(policy),
+          `${path} may run any script: ${policy}`,
+        );
     }
   });
 

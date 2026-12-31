@@ -96,12 +96,13 @@ export class Meter extends Context.Service<Meter>()("@vitask/coach/Meter", {
       request: Request<A>,
     ): Effect.fn.Return<A | "failed" | "no budget"> {
       const { most } = request;
-      const reserved = yield* shared.reserve(most);
-      if (!reserved) {
-        const error = "Today's AI budget of the app, or of your network, is spent.";
+      const reservation = yield* Effect.result(shared.reserve(most));
+      if (reservation._tag === "Failure") {
+        const error = reservation.failure.message;
         yield* log(request, { outcome: "budget_exhausted", costUsd: 0, error });
         return "no budget";
       }
+      const reserved = reservation.success;
       const startedAt = yield* Clock.currentTimeMillis;
       const result = yield* request.ask.pipe(
         Effect.timeoutOption(settings.modelTimeoutMs),
