@@ -233,8 +233,9 @@ function AccountPanel({
               Save your workspace
             </h2>
             <p className="text-vitask-text-tertiary mt-1 text-xs leading-relaxed">
-              Right now your tasks live in this browser only. Create an account to keep them and
-              open them on any device. Everything here comes with you.
+              Right now only this browser can open your tasks, and they are deleted if you stay away
+              for months. Create an account to keep them and open them on any device. Everything
+              here comes with you.
             </p>
           </div>
           {error ? <ErrorText>{error}</ErrorText> : null}

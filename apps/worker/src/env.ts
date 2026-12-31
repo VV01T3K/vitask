@@ -31,6 +31,7 @@ export interface Env {
   readonly SHARED_DAILY_TOKEN_BUDGET?: string;
   readonly MAX_SESSION_MINUTES?: string;
   readonly MIN_TIMER_INTERVAL_SECONDS?: string;
+  readonly ANONYMOUS_WORKSPACE_DAYS?: string;
   /** Comma-separated extra origins allowed to call the API, for a UI dev server on another port. */
   readonly ALLOWED_ORIGINS?: string;
   /** "apply": the Worker applies migrations/ to DB itself, because workerd alone does not (src/d1-migrations.ts). */
@@ -111,6 +112,15 @@ const Models = Config.String("AI_PROVIDERS").pipe(
   }),
 );
 
+/** How long a workspace without an account lasts after it was last used. */
+const Lifetime = Config.schema(
+  Schema.FiniteFromString.check(Schema.isGreaterThan(0)),
+  "ANONYMOUS_WORKSPACE_DAYS",
+).pipe(
+  Config.withDefault(90),
+  Config.map((days) => days * 24 * 60 * 60_000),
+);
+
 const Coaching = Config.all({
   settings: Config.all({
     dailyTokenBudget: count("DAILY_TOKEN_BUDGET", DEFAULT_SETTINGS.dailyTokenBudget),
@@ -125,14 +135,16 @@ const Coaching = Config.all({
   }),
   sharedDailyTokens: count("SHARED_DAILY_TOKEN_BUDGET", 200_000),
   models: Models,
+  lifetimeMs: Lifetime,
 });
 
-/** The coach's limits and its models, as this deployment sets them. */
-export const coaching = (env: Env) =>
+/** What a workspace needs to know: the coach's limits and models, and how long it lasts without an account. */
+export const workspaceSettings = (env: Env) =>
   read(env, Coaching).pipe(
-    Effect.map(({ settings, sharedDailyTokens, models }) => ({
+    Effect.map(({ settings, sharedDailyTokens, models, lifetimeMs }) => ({
       settings,
       shared: sharedBudget(env.DB, sharedDailyTokens),
       models,
+      lifetimeMs,
     })),
   );

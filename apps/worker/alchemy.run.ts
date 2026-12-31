@@ -69,6 +69,7 @@ export default Alchemy.Stack(
         SHARED_DAILY_TOKEN_BUDGET: optional("SHARED_DAILY_TOKEN_BUDGET"),
         MAX_SESSION_MINUTES: optional("MAX_SESSION_MINUTES"),
         MIN_TIMER_INTERVAL_SECONDS: optional("MIN_TIMER_INTERVAL_SECONDS"),
+        ANONYMOUS_WORKSPACE_DAYS: optional("ANONYMOUS_WORKSPACE_DAYS"),
         ALLOWED_ORIGINS: optional("ALLOWED_ORIGINS"),
       },
     });

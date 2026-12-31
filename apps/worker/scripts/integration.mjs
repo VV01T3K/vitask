@@ -7,6 +7,8 @@ import { createHost, sleep, standInForGroq } from "./hosts.mjs";
 
 const hostName = process.argv[2] ?? "alchemy";
 const MODEL_DELAY_MS = 3_000;
+/** Longer than the others are left alone for. */
+const LIFETIME_MS = 45_000;
 const groq = await standInForGroq({
   answer: () => "Written by the model.",
   delayMs: MODEL_DELAY_MS,
@@ -15,6 +17,7 @@ const groq = await standInForGroq({
 // used instead.
 const host = await createHost(hostName, {
   MIN_TIMER_INTERVAL_SECONDS: "2",
+  ANONYMOUS_WORKSPACE_DAYS: String(LIFETIME_MS / (24 * 60 * 60_000)),
   ...(hostName === "alchemy"
     ? {
         AI_PROVIDERS: JSON.stringify([
@@ -110,6 +113,9 @@ try {
   const alice = new Client();
   const bob = new Client();
   const carol = new Client();
+  const dave = new Client();
+  await dave.ok("POST", "/api/tasks", { title: "Never came back" });
+  const daveLeft = Date.now();
 
   await check("the web app is served, also at its own routes", async () => {
     for (const path of ["/", "/dashboard", "/connect", "/connect/sign-in"]) {
@@ -317,6 +323,18 @@ try {
       "timers must stop with the session",
     );
     return ended.debrief;
+  });
+
+  await check("a workspace that nobody used for long is deleted, the others are not", async () => {
+    const used = await carol.ok("POST", "/api/tasks", { title: "Still here" });
+    await sleep(Math.max(0, daveLeft + LIFETIME_MS + 3_000 - Date.now()));
+    const has = async (client, title) =>
+      (await client.snapshot()).tasks.some((task) => task.title === title);
+    assert(await has(carol, used.title), "carol's workspace is gone");
+    assert(!(await has(dave, "Never came back")), "dave's workspace is still there");
+    // His cookie still works, for a new one.
+    await dave.ok("POST", "/api/tasks", { title: "Back after all" });
+    assert(await has(dave, "Back after all"), "the new workspace does not work");
   });
 } catch (error) {
   results.push(false);
