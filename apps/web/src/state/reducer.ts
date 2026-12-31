@@ -70,6 +70,12 @@ const keepsSize = ({ tasks }: Snapshot, { id, title, estimateMinutes }: Task) =>
 const unsized = ({ sizes }: Snapshot, taskId: string) =>
   sizes.filter((size) => size.taskId !== taskId);
 
+/** The coach's guess of when is about the words of the task. */
+const keepsTiming = ({ tasks }: Snapshot, { id, title, notes }: Task) =>
+  tasks.every((task) => task.id !== id || (task.title === title && task.notes === notes));
+const untimed = ({ timings }: Snapshot, taskId: string) =>
+  timings.filter((timing) => timing.taskId !== taskId);
+
 function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
   switch (event.type) {
     case "task.upserted":
@@ -77,9 +83,12 @@ function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
         ...server,
         tasks: upsertVersioned(server.tasks, event.task),
         sizes: keepsSize(server, event.task) ? server.sizes : unsized(server, event.task.id),
+        timings: keepsTiming(server, event.task) ? server.timings : untimed(server, event.task.id),
       };
     case "task.sized":
       return { ...server, sizes: [...unsized(server, event.size.taskId), event.size] };
+    case "task.timed":
+      return { ...server, timings: [...untimed(server, event.timing.taskId), event.timing] };
     case "task.suggested":
       return { ...server, next: event.next };
     case "task.deleted":

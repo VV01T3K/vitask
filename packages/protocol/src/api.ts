@@ -21,6 +21,7 @@ import {
   TaskNotes,
   TaskSize,
   TaskStatus,
+  TaskTiming,
   TaskTitle,
   TimerIcon,
   TimerInstructions,
@@ -29,6 +30,7 @@ import {
   TimerPurpose,
   Timestamp,
   TurnLogEntry,
+  Urgency,
 } from "./domain.ts";
 import { failure } from "./errors.ts";
 
@@ -53,6 +55,7 @@ export const CreateTaskBody = Schema.Struct({
   notes: optional(TaskNotes),
   parentId: optional(Schema.NullOr(Id)),
   estimateMinutes: optional(Schema.NullOr(EstimateMinutes)),
+  urgency: optional(Schema.NullOr(Urgency)),
 });
 export type CreateTaskBody = typeof CreateTaskBody.Type;
 
@@ -61,6 +64,7 @@ export const UpdateTaskBody = Schema.Struct({
   notes: optional(TaskNotes),
   status: optional(TaskStatus),
   estimateMinutes: optional(Schema.NullOr(EstimateMinutes)),
+  urgency: optional(Schema.NullOr(Urgency)),
   order: optional(Schema.Finite),
 }).check(notEmpty);
 export type UpdateTaskBody = typeof UpdateTaskBody.Type;
@@ -96,6 +100,7 @@ export const Snapshot = Schema.Struct({
   nudges: Schema.Array(Nudge),
   hypes: Schema.Array(Hype),
   sizes: Schema.Array(TaskSize),
+  timings: Schema.Array(TaskTiming),
   /** For the current or most recent session, if a task stood out when it started. */
   next: Schema.NullOr(NextTask),
   budget: BudgetStatus,

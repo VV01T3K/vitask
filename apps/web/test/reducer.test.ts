@@ -4,7 +4,14 @@ import type { Snapshot } from "@vitask/protocol";
 
 import { initialState, reduce } from "../src/state/reducer.ts";
 import type { Action, State } from "../src/state/types.ts";
-import { suggestedNext, viewTasks, viewTimers, waitingNudges } from "../src/state/view.ts";
+import {
+  byUrgency,
+  suggestedNext,
+  taskTree,
+  viewTasks,
+  viewTimers,
+  waitingNudges,
+} from "../src/state/view.ts";
 import { change, nudge, session, snapshot, task, timer, turn } from "./fixtures.ts";
 
 const run = (state: State, ...actions: Action[]) => actions.reduce(reduce, state);
@@ -227,6 +234,18 @@ describe("events", () => {
     expect(after({ title: "Something else" })).toEqual([]);
   });
 
+  it("task.timed counts until the task has another text", () => {
+    const timing = { taskId: "t1", urgency: "now", dueOn: null } as const;
+    const timed = run(ready(), event({ type: "task.timed", timing }));
+    expect(timed.server?.timings).toEqual([timing]);
+    const after = (change: Parameters<typeof task>[0]) =>
+      run(timed, event({ type: "task.upserted", task: task({ updatedAt: 2_000, ...change }) }))
+        .server?.timings;
+    expect(after({ estimateMinutes: 15 })).toHaveLength(1);
+    expect(after({ notes: "more" })).toEqual([]);
+    expect(after({ title: "Something else" })).toEqual([]);
+  });
+
   it("budget.updated replaces the budget", () => {
     const budget = { dailyTokenLimit: 100, tokensUsedToday: 50 };
     expect(run(ready(), event({ type: "budget.updated", budget })).server?.budget).toEqual(budget);
@@ -343,5 +362,32 @@ describe("connection", () => {
       connection: { status: "reconnecting", attempt: 2, retryAt: 10 },
     });
     expect(state.connection).toEqual({ status: "reconnecting", attempt: 2, retryAt: 10 });
+  });
+});
+
+describe("the list of open tasks", () => {
+  it("has the most urgent part first, and in it what is due first", () => {
+    const { open } = taskTree(
+      ["guitar", "report", "rent", "leak", "milk"].map((id, order) => task({ id, order })),
+    );
+    const timings = new Map(
+      (
+        [
+          ["guitar", "someday", null],
+          ["rent", "soon", "2027-01-06"],
+          ["leak", "now", null],
+          ["milk", "soon", "2027-01-05"],
+        ] as const
+      ).map(([taskId, urgency, dueOn]) => [taskId, { taskId, urgency, dueOn }]),
+    );
+    const parts = byUrgency(open, timings, "2027-01-05").map(({ urgency, trees }) => [
+      urgency,
+      ...trees.map(({ task }) => task.id),
+    ]);
+    expect(parts).toEqual([
+      ["now", "milk", "rent", "leak"],
+      ["soon", "report"],
+      ["someday", "guitar"],
+    ]);
   });
 });

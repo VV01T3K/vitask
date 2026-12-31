@@ -194,6 +194,26 @@ try {
       if ((await estimate.inputValue()) !== "30") throw new Error(await estimate.inputValue());
     });
 
+  await step(
+    "the list is sorted by when to do things, and the user has the last word",
+    async () => {
+      const list = page.getByRole("region", { name: "in flight" });
+      const lines = async () => (await list.getByRole("listitem").allInnerTexts()).join("\n");
+      // The stand-in finds everything can wait.
+      if (groq) await list.getByRole("heading", { name: "Someday" }).waitFor({ timeout: 10_000 });
+      const when = page.getByRole("combobox", { name: "When to do Reply to the design review" });
+      const saved = page.waitForResponse((response) => response.request().method() === "PATCH");
+      await when.selectOption("now");
+      await saved;
+      const isFirst = async () =>
+        /^\s*now\s+Reply to the design review[^]*Prepare the demo/i.test(await lines());
+      await until("the task to be first", isFirst);
+      await page.reload();
+      await until("the task to be first after a reload", isFirst);
+      await page.screenshot({ path: join(shots, "urgency.png") });
+    },
+  );
+
   if (groq)
     await step("the coach suggests what to start a session with", async () => {
       const visitor = await browser.newContext({ viewport: { width: 375, height: 700 } });

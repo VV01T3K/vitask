@@ -1,4 +1,11 @@
-import type { CareTimer, Nudge, Task } from "@vitask/protocol";
+import {
+  type CareTimer,
+  type Nudge,
+  type Task,
+  type TaskTiming,
+  Urgency,
+  urgencyOf,
+} from "@vitask/protocol";
 
 import type { Op, State } from "./types.ts";
 
@@ -93,4 +100,22 @@ export function taskTree(tasks: readonly Task[]): { open: TaskTree[]; done: Task
       .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
       .map(tree),
   };
+}
+
+/** Open tasks by when to do them, the most urgent part first and in it what is due first; empty parts are left out. */
+export function byUrgency(
+  open: readonly TaskTree[],
+  timings: ReadonlyMap<string, TaskTiming>,
+  today: string,
+): { urgency: Urgency; trees: TaskTree[] }[] {
+  const partOf = ({ task }: TaskTree) => urgencyOf(task, timings.get(task.id), today);
+  const dueOn = ({ task }: TaskTree) => timings.get(task.id)?.dueOn ?? "9999";
+  return Urgency.literals
+    .map((urgency) => ({
+      urgency,
+      trees: open
+        .filter((tree) => partOf(tree) === urgency)
+        .sort((a, b) => (dueOn(a) < dueOn(b) ? -1 : Number(dueOn(a) > dueOn(b)))),
+    }))
+    .filter(({ trees }) => trees.length > 0);
 }

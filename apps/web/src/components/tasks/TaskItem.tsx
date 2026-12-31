@@ -1,4 +1,4 @@
-import type { Hype, Task } from "@vitask/protocol";
+import type { Hype, Task, TaskTiming } from "@vitask/protocol";
 import { ListPlus, NotebookText, RotateCcw, Sparkles, X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
@@ -8,6 +8,7 @@ import { useActions } from "../../state/client.tsx";
 import { cx } from "../ui.tsx";
 import { AddTaskInput } from "./AddTaskInput.tsx";
 import { EstimateSelect } from "./EstimateSelect.tsx";
+import { UrgencySelect } from "./UrgencySelect.tsx";
 
 const deleteClass =
   "text-vitask-text-secondary hover:text-vitask-coral hover:bg-vitask-coral/10 hover:border-vitask-coral/30 inline-flex size-7 shrink-0 items-center justify-center rounded border border-transparent opacity-55 transition group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100";
@@ -18,6 +19,9 @@ type TaskItemProps = {
   hype: Hype | undefined;
   /** The minutes the coach suggests for a task. */
   suggested: (id: string) => number | undefined;
+  /** When the coach thinks the task should be done. */
+  timing: TaskTiming | undefined;
+  today: string;
   /** Tasks that are finished and play their check before they move. */
   finishing: ReadonlySet<string>;
   onComplete: (id: string) => void;
@@ -29,6 +33,8 @@ export function TaskItem({
   steps,
   hype,
   suggested,
+  timing,
+  today,
   finishing,
   onComplete,
   now,
@@ -47,49 +53,58 @@ export function TaskItem({
       {task.status === "done" ? (
         <DoneRow hype={hype} notesButton={notes.button} now={now} task={task} />
       ) : (
-        <div className="group hover:bg-vitask-elevated focus-within:bg-vitask-elevated relative flex min-h-11 items-center gap-3 rounded px-3 transition-colors">
+        <div className="group hover:bg-vitask-elevated focus-within:bg-vitask-elevated relative flex min-h-11 items-center gap-3 rounded px-3 transition-colors max-sm:flex-wrap max-sm:gap-y-1 max-sm:py-2">
           <CompleteButton
             finishing={finishing.has(task.id)}
             label={task.title}
             onComplete={() => onComplete(task.id)}
           />
-          <span className="text-vitask-text-primary min-w-0 flex-1 truncate text-sm">
+          <span className="text-vitask-text-primary min-w-0 flex-1 py-1 text-sm break-words">
             {task.title}
           </span>
-          {notes.button}
-          {steps.length > 0 ? (
-            <span
-              className="font-vitask-mono text-vitask-text-tertiary shrink-0 text-[11px] tabular-nums"
-              title="steps done"
+          <div className="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:justify-end max-sm:gap-1.5">
+            {notes.button}
+            {steps.length > 0 ? (
+              <span
+                className="font-vitask-mono text-vitask-text-tertiary shrink-0 text-[11px] tabular-nums"
+                title="steps done"
+              >
+                {doneSteps}/{steps.length}
+                {stepMinutes > 0 ? ` · ${fmtMinutes(stepMinutes)}` : ""}
+              </span>
+            ) : null}
+            <UrgencySelect
+              label={task.title}
+              onChange={(urgency) => void actions.setUrgency(task.id, urgency)}
+              timing={timing}
+              today={today}
+              value={task.urgency}
+            />
+            <EstimateSelect
+              label={task.title}
+              onChange={(minutes) => void actions.setEstimate(task.id, minutes)}
+              suggested={suggested(task.id)}
+              value={task.estimateMinutes}
+            />
+            <button
+              aria-expanded={addingStep}
+              aria-label={`Add a step to ${task.title}`}
+              className="text-vitask-text-secondary hover:text-vitask-accent hover:bg-vitask-accent/10 hover:border-vitask-accent/30 inline-flex size-7 shrink-0 items-center justify-center rounded border border-transparent opacity-55 transition group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100"
+              onClick={() => setAddingStep((open) => !open)}
+              title="Add a step"
+              type="button"
             >
-              {doneSteps}/{steps.length}
-              {stepMinutes > 0 ? ` · ${fmtMinutes(stepMinutes)}` : ""}
-            </span>
-          ) : null}
-          <EstimateSelect
-            label={task.title}
-            onChange={(minutes) => void actions.setEstimate(task.id, minutes)}
-            suggested={suggested(task.id)}
-            value={task.estimateMinutes}
-          />
-          <button
-            aria-expanded={addingStep}
-            aria-label={`Add a step to ${task.title}`}
-            className="text-vitask-text-secondary hover:text-vitask-accent hover:bg-vitask-accent/10 hover:border-vitask-accent/30 inline-flex size-7 shrink-0 items-center justify-center rounded border border-transparent opacity-55 transition group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100"
-            onClick={() => setAddingStep((open) => !open)}
-            title="Add a step"
-            type="button"
-          >
-            <ListPlus aria-hidden="true" size={15} />
-          </button>
-          <button
-            aria-label={`Delete ${task.title}`}
-            className={deleteClass}
-            onClick={() => void actions.deleteTask(task.id)}
-            type="button"
-          >
-            <X aria-hidden="true" size={16} />
-          </button>
+              <ListPlus aria-hidden="true" size={15} />
+            </button>
+            <button
+              aria-label={`Delete ${task.title}`}
+              className={deleteClass}
+              onClick={() => void actions.deleteTask(task.id)}
+              type="button"
+            >
+              <X aria-hidden="true" size={16} />
+            </button>
+          </div>
         </div>
       )}
       {notes.text}

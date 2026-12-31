@@ -12,6 +12,7 @@ import {
   Session,
   Task,
   TaskSize,
+  TaskTiming,
   TurnLogEntry,
 } from "./domain.ts";
 import { ApiError } from "./errors.ts";
@@ -37,6 +38,7 @@ const events = [
   message("nudge.dismissed", { nudge: Nudge }),
   message("hype", { hype: Hype }),
   message("task.sized", { size: TaskSize }),
+  message("task.timed", { timing: TaskTiming }),
   message("task.suggested", { next: NextTask }),
   /** An agent changed something, or the user undid it; comes after the events of the change itself. */
   message("agent.change", { change: AgentChange }),
@@ -65,7 +67,10 @@ export type ServerMessage = typeof ServerMessage.Type;
 export const ClientMessage = Schema.Union([message("ping", {}), message("resync", {})]);
 export type ClientMessage = typeof ClientMessage.Type;
 
-/** WebSocket path; clients pass `?protocol=<PROTOCOL_VERSION>` and the server refuses other versions. */
+/**
+ * WebSocket path; clients pass `?protocol=<PROTOCOL_VERSION>` and the server refuses other versions. With `&timezone=`,
+ * such as Europe/Warsaw, they say where the user's days begin.
+ */
 export const WS_PATH = "/api/ws";
 
 /**

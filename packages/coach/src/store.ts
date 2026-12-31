@@ -7,6 +7,7 @@ import {
   Session,
   Task,
   TaskSize,
+  TaskTiming,
   type TextSource,
   TurnLogEntry,
 } from "@vitask/protocol";
@@ -96,6 +97,9 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         rows(Task, sql`DELETE FROM tasks WHERE id = ${id} OR parentId = ${id} RETURNING *`).pipe(
           Effect.tap(
             Effect.orDie(sql`DELETE FROM sizes WHERE taskId NOT IN (SELECT id FROM tasks)`),
+          ),
+          Effect.tap(
+            Effect.orDie(sql`DELETE FROM timings WHERE taskId NOT IN (SELECT id FROM tasks)`),
           ),
         ),
 
@@ -188,6 +192,41 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         sql`DELETE FROM sizes WHERE taskId = ${taskId}`.pipe(Effect.orDie, Effect.asVoid),
       sizes: rows(TaskSize, sql`SELECT taskId, minutes FROM sizes WHERE minutes IS NOT NULL`),
 
+      /** Records that the coach has to guess when a task should be done, from the text it got at that moment. */
+      claimTiming: (taskId: string, writtenAt: number) =>
+        sql`INSERT OR REPLACE INTO timings ${sql.insert({ taskId, urgency: null, dueOn: null, checkAt: writtenAt, writtenAt })}`.pipe(
+          Effect.orDie,
+          Effect.asVoid,
+        ),
+      dueTimings: (now: number) =>
+        rows(
+          Schema.Struct({ taskId: Schema.String, writtenAt: Schema.Finite }),
+          sql`SELECT taskId, writtenAt FROM timings WHERE checkAt <= ${now}`,
+        ),
+      /** Undefined when the task is gone or has got another text since. */
+      writeTiming: (
+        { taskId, writtenAt }: { readonly taskId: string; readonly writtenAt: number },
+        changes: Changes<Omit<TaskTiming, "taskId"> & { checkAt: number | null }>,
+      ) =>
+        first(
+          TaskTiming,
+          sql`UPDATE timings SET ${set(changes)} WHERE taskId = ${taskId} AND writtenAt = ${writtenAt}
+            RETURNING taskId, urgency, dueOn`,
+        ),
+      /** Gives up on a first guess; a day that is still to be found is looked for again later. */
+      failTiming: (
+        { taskId, writtenAt }: { readonly taskId: string; readonly writtenAt: number },
+        checkAt: number,
+      ) =>
+        Effect.andThen(
+          sql`DELETE FROM timings WHERE taskId = ${taskId} AND writtenAt = ${writtenAt} AND urgency IS NULL`,
+          sql`UPDATE timings SET checkAt = ${checkAt} WHERE taskId = ${taskId} AND writtenAt = ${writtenAt}`,
+        ).pipe(Effect.orDie, Effect.asVoid),
+      timings: rows(
+        TaskTiming,
+        sql`SELECT taskId, urgency, dueOn FROM timings WHERE urgency IS NOT NULL`,
+      ),
+
       /** Records that a session gets a suggestion for its first task. Those of earlier sessions are of no use any more. */
       claimNext: (sessionId: string, createdAt: number) =>
         Effect.andThen(
@@ -213,7 +252,7 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         ),
 
       /**
-       * When the coach next has something to do, or null: an unwritten hype, a task to size or to suggest, an agent's change to check, a session to wrap up or to stop, a timer to
+       * When the coach next has something to do, or null: an unwritten hype, a task to size, to time or to suggest, an agent's change to check, a session to wrap up or to stop, a timer to
        * fire (those only have a time while a session is active).
        */
       nextDue: first(
@@ -222,6 +261,7 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         sql`SELECT MIN(column1) AS at FROM (VALUES
           ((SELECT MIN(createdAt) FROM hypes WHERE message IS NULL)),
           ((SELECT MIN(createdAt) FROM sizes WHERE minutes IS NULL)),
+          ((SELECT MIN(checkAt) FROM timings)),
           ((SELECT MIN(createdAt) FROM next WHERE taskId IS NULL)),
           ((SELECT MIN(at) FROM changes WHERE risk = 'unchecked')),
           ((SELECT MIN(endedAt) FROM sessions WHERE status = 'wrapping_up')),

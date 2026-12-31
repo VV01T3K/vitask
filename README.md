@@ -12,6 +12,8 @@ The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
 - **Tasks.** A task list with steps and time estimates, and the notes your agents leave on them.
 - **Task sizes.** With a decision model such as Cloudflare's Clef, the coach suggests how long a new task takes; one click
   makes it the estimate. When it is not sure, it says nothing.
+- **Now, soon, someday.** The same model sorts each new task by when to do it, and finds the day it names: "pay the rent on
+  Friday" moves to the top on Thursday. You can move a task yourself, and that stays.
 - **What to start with.** When a session starts and one task clearly stands out, such as one that is due today, the coach
   points to it.
 - **Server-side nudges.** Care timers (hydration, eye rest, your own) run on the server. When one

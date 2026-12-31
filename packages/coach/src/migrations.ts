@@ -156,6 +156,19 @@ const MIGRATIONS = {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`ALTER TABLE changes ADD COLUMN risk TEXT`;
   }),
+  "0007_urgency": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`ALTER TABLE tasks ADD COLUMN urgency TEXT`;
+    // The images of tasks in the log are JSON. A quote inside a text is escaped there, so this only finds the key.
+    yield* sql`UPDATE changes SET tasks = replace(tasks, '"order":', '"urgency":null,"order":')`;
+    yield* sql`CREATE TABLE timings (
+      taskId TEXT PRIMARY KEY,
+      urgency TEXT,
+      dueOn TEXT,
+      checkAt INTEGER,
+      writtenAt INTEGER NOT NULL
+    )`;
+  }),
 };
 
 export const migrate = Migrator.make({})({
