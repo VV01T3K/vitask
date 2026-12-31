@@ -1,4 +1,4 @@
-import { AgentChange, CareTimer, ChangeRisk, Task } from "@vitask/protocol";
+import { AgentChange, CareTimer, ChangeRisk, COACH_NAME, Task } from "@vitask/protocol";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 
@@ -9,6 +9,9 @@ import * as Schema from "effect/Schema";
 export const Agent = Context.Reference<{ readonly name: string } | null>("@vitask/coach/Agent", {
   defaultValue: () => null,
 });
+
+/** The coach itself, when it adds things for the user: that can be undone the same way. */
+export const COACH_AGENT = { name: COACH_NAME };
 
 /** A row before and after a change; null where it did not exist. */
 export type Image<A> = { readonly before: A | null; readonly after: A | null };

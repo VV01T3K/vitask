@@ -40,6 +40,15 @@ const SESSIONS_KEPT = 100;
 const TURNS_KEPT = 1000;
 /** Of tasks that are gone: undoing an agent's change can bring those back. */
 const HYPES_KEPT = CHANGES_KEPT;
+/** Only so that a request that is sent again adds nothing twice. */
+const DUMPS_KEPT = 20;
+
+/** Notes to split into tasks; `added` is null until that is done. */
+const Dump = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  added: Schema.NullOr(Schema.Finite),
+});
 
 type Row = Record<string, unknown>;
 const toRow = (value: object): Row =>
@@ -227,6 +236,22 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         sql`SELECT taskId, urgency, dueOn FROM timings WHERE urgency IS NOT NULL`,
       ),
 
+      /** Records that the coach has to split these notes into tasks, unless it got them before. */
+      claimDump: (id: string, text: string, createdAt: number) =>
+        Effect.andThen(
+          sql`INSERT OR IGNORE INTO dumps ${sql.insert({ id, text, added: null, createdAt })}`,
+          sql`DELETE FROM dumps WHERE added IS NOT NULL
+            AND rowid <= (SELECT MAX(rowid) FROM dumps) - ${DUMPS_KEPT}`,
+        ).pipe(Effect.orDie, Effect.asVoid),
+      unsplitDumps: rows(Dump, sql`SELECT id, text, added FROM dumps WHERE added IS NULL`),
+      dump: (id: string) => first(Dump, sql`SELECT id, text, added FROM dumps WHERE id = ${id}`),
+      /** The tasks hold the notes now. */
+      writeDump: (id: string, added: number) =>
+        sql`UPDATE dumps SET added = ${added}, text = '' WHERE id = ${id}`.pipe(
+          Effect.orDie,
+          Effect.asVoid,
+        ),
+
       /** Records that a session gets a suggestion for its first task. Those of earlier sessions are of no use any more. */
       claimNext: (sessionId: string, createdAt: number) =>
         Effect.andThen(
@@ -252,7 +277,7 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         ),
 
       /**
-       * When the coach next has something to do, or null: an unwritten hype, a task to size, to time or to suggest, an agent's change to check, a session to wrap up or to stop, a timer to
+       * When the coach next has something to do, or null: an unwritten hype, a task to size, to time or to suggest, notes to split, an agent's change to check, a session to wrap up or to stop, a timer to
        * fire (those only have a time while a session is active).
        */
       nextDue: first(
@@ -262,6 +287,7 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
           ((SELECT MIN(createdAt) FROM hypes WHERE message IS NULL)),
           ((SELECT MIN(createdAt) FROM sizes WHERE minutes IS NULL)),
           ((SELECT MIN(checkAt) FROM timings)),
+          ((SELECT MIN(createdAt) FROM dumps WHERE added IS NULL)),
           ((SELECT MIN(createdAt) FROM next WHERE taskId IS NULL)),
           ((SELECT MIN(at) FROM changes WHERE risk = 'unchecked')),
           ((SELECT MIN(endedAt) FROM sessions WHERE status = 'wrapping_up')),

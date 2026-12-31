@@ -14,6 +14,7 @@ import {
   HexColor,
   Hype,
   Id,
+  LIMITS,
   NextTask,
   Nudge,
   Session,
@@ -58,6 +59,27 @@ export const CreateTaskBody = Schema.Struct({
   urgency: optional(Schema.NullOr(Urgency)),
 });
 export type CreateTaskBody = typeof CreateTaskBody.Type;
+
+/** Loose notes for the coach to split into tasks. Sending an `id` again adds nothing twice. */
+export const SplitBody = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^dump_[\w-]{8,59}$/)),
+  text: Schema.Trim.pipe(
+    Schema.decodeTo(
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(LIMITS.dumpText),
+        Schema.makeFilter((text) =>
+          text.split("\n").length <= LIMITS.dumpItems
+            ? undefined
+            : `At most ${LIMITS.dumpItems} lines at once`,
+        ),
+      ),
+    ),
+  ),
+});
+export type SplitBody = typeof SplitBody.Type;
+/** How many tasks and steps came out. They arrive over the WebSocket, with the change that undoes them. */
+export const SplitResponse = Schema.Struct({ added: Schema.Finite });
 
 export const UpdateTaskBody = Schema.Struct({
   title: optional(Schema.Trim.pipe(Schema.decodeTo(TaskTitle))),
@@ -167,6 +189,11 @@ export const WorkspaceApi = HttpApi.make("vitask")
           payload: CreateTaskBody,
           success: Task.pipe(created),
           error: [NotFound, LimitReached],
+        }),
+        HttpApiEndpoint.post("split", "/split", {
+          payload: SplitBody,
+          success: SplitResponse,
+          error: LimitReached,
         }),
         HttpApiEndpoint.patch("update", "/:id", {
           params,

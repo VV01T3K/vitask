@@ -10,6 +10,7 @@ type Entry = { readonly id: string; readonly text: string };
 /** One-line task (or step) entry; the protocol schema validates it in `onAdd`. */
 export function AddTaskInput({
   onAdd,
+  onPasteLines,
   placeholder,
   label,
   compact,
@@ -17,6 +18,8 @@ export function AddTaskInput({
 }: {
   /** Adding again with the same id is safe when the answer to the first time got lost. */
   onAdd: (id: string, title: string) => Promise<UiError | null>;
+  /** Gets what is pasted when it has several lines, which do not fit in here. */
+  onPasteLines?: (text: string) => void;
   placeholder: string;
   label: string;
   compact?: boolean;
@@ -86,6 +89,13 @@ export function AddTaskInput({
             onChange={(event) => {
               setError(null);
               type(event.target.value);
+            }}
+            onPaste={(event) => {
+              const pasted = event.clipboardData.getData("text");
+              if (!onPasteLines || !pasted.trim().includes("\n")) return;
+              event.preventDefault();
+              onPasteLines([title, pasted].filter(Boolean).join("\n"));
+              type("");
             }}
             placeholder={placeholder}
             type="text"

@@ -6,6 +6,9 @@ export const LIMITS = {
   taskNotes: 2_000,
   tasksTotal: 500,
   stepsPerTask: 20,
+  /** Characters of the notes that the coach splits into tasks at once, and the lines in them. */
+  dumpText: 4_000,
+  dumpItems: 100,
   estimateMinutes: 600,
   timerLabel: 120,
   timerPurpose: 240,
@@ -209,6 +212,9 @@ export const agentName = (name: string | null | undefined) =>
   name?.replace(/\p{C}/gu, "").trim().slice(0, 60) || "An agent";
 
 /** What a model request was for. */
+/** The `agentName` of what the coach itself changed. */
+export const COACH_NAME = "Coach";
+
 export const Trigger = Schema.Literals([
   "hype",
   "nudge",
@@ -217,6 +223,7 @@ export const Trigger = Schema.Literals([
   "next",
   "risk",
   "timing",
+  "split",
 ]);
 export type Trigger = typeof Trigger.Type;
 

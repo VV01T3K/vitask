@@ -38,6 +38,7 @@ const Tasks = HttpApiBuilder.group(
     const coach = yield* Coach;
     return handlers.handleAll({
       create: ({ payload }) => coach.createTask(payload),
+      split: ({ payload }) => Effect.map(coach.splitNotes(payload), (added) => ({ added })),
       update: ({ params, payload }) => coach.updateTask(params.id, payload),
       complete: ({ params }) => coach.updateTask(params.id, { status: "done" }),
       remove: ({ params }) => coach.deleteTask(params.id),
