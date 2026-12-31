@@ -162,6 +162,8 @@ try {
     const errors = consoleErrors.length;
     await page.route("**/api/tasks", async (route) => {
       await sleep(300);
+      // The server gets the second one; only its answer is lost.
+      if (route.request().postDataJSON().title === "Lost two") await route.fetch();
       await route.abort();
     });
     const input = page.getByRole("textbox", { name: "Add task" });
@@ -469,9 +471,26 @@ try {
     await authPage.getByRole("button", { name: "Account", exact: true }).waitFor();
   });
 
+  await step("a page whose sign-in has ended does not write into another workspace", async () => {
+    const errors = consoleErrors.length;
+    await authContext.clearCookies({ name: /session/ });
+    const input = authPage.getByRole("textbox", { name: "Add task" });
+    await input.fill("Misplaced");
+    await input.press("Enter");
+    await authPage.getByText("Your sign-in changed").waitFor({ timeout: 10_000 });
+    const refused = consoleErrors.splice(errors);
+    if (refused.length !== 1 || !refused[0].includes("401")) throw new Error(refused.join("\n"));
+    await authPage.getByRole("button", { name: "Save workspace" }).waitFor();
+    const { tasks } = await (await authPage.request.get(`${base}/api/snapshot`)).json();
+    if (tasks.length > 0) throw new Error(`written elsewhere: ${JSON.stringify(tasks)}`);
+  });
+
   let agent;
   await step("an agent connects once its user signs in and allows it", async () => {
     await authContext.clearCookies();
+    const otherTab = await authContext.newPage();
+    await otherTab.goto(`${base}/dashboard`);
+    await otherTab.getByText("live", { exact: true }).waitFor({ timeout: 15_000 });
     agent = await connectAgent("Claude", `${base}/mcp`, async (link) => {
       await authPage.goto(link);
       await authPage.getByRole("heading", { name: "Sign in to connect your agent" }).waitFor();
@@ -482,6 +501,11 @@ try {
       await authPage.getByRole("button", { name: "Allow" }).click();
       await authPage.waitForURL(/127\.0\.0\.1.*callback/, { waitUntil: "commit" });
     });
+    // It showed an anonymous workspace, and follows the sign-in.
+    await otherTab
+      .getByRole("button", { name: `Mark ${kept} complete` })
+      .waitFor({ timeout: 10_000 });
+    await otherTab.close();
     const { tools } = await agent.client.listTools();
     return `${tools.length} tools`;
   });
@@ -526,7 +550,9 @@ try {
     });
     await authPage.getByRole("button", { name: "Your agents" }).click();
     const drawer = authPage.getByRole("dialog", { name: "Your agents" });
-    await drawer.getByText("Added timer: Stretch").waitFor();
+    // Not the toast that says the same.
+    const log = drawer.getByRole("listitem");
+    await log.filter({ hasText: "Added timer: Stretch" }).first().waitFor();
     await drawer.getByText(`${base}/mcp`).waitFor();
     // Several fields at once: the line names what the action does not say.
     const [task] = JSON.parse(
@@ -536,7 +562,15 @@ try {
       name: "update_task",
       arguments: { id: task.id, status: "done", estimateMinutes: 15 },
     });
-    await drawer.getByText(`Finished task: ${kept} (estimate)`).waitFor();
+    await log
+      .filter({ hasText: `Finished task: ${kept} (estimate)` })
+      .first()
+      .waitFor();
+    // Toasts work next to an open drawer, and leave that open. Newer ones lie on top.
+    await authPage
+      .locator('[data-sonner-toast][data-front="true"]')
+      .getByRole("button", { name: "Dismiss" })
+      .click({ timeout: 5_000 });
     const disconnect = drawer.getByRole("button", { name: "Disconnect Claude" });
     await disconnect.waitFor();
     await sleep(400); // the slide-in

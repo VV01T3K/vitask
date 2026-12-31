@@ -60,10 +60,6 @@ export function opTarget(op: Op): string {
   return "taskId" in op ? op.taskId : op.timerId;
 }
 
-export function isPendingOp(state: ViewSource, id: string): boolean {
-  return state.ops.some((op) => opTarget(op) === id);
-}
-
 export type TaskTree = { task: Task; steps: Task[] };
 
 const byOrder = (a: Task, b: Task) => a.order - b.order || a.createdAt - b.createdAt;

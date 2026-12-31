@@ -17,7 +17,7 @@ import {
 } from "@vitask/protocol";
 import * as Schema from "effect/Schema";
 
-import { type http as httpFn, RequestFailed, toUiError } from "./api.ts";
+import { type request as httpFn, RequestFailed, toUiError } from "./api.ts";
 import type { Store } from "./store.ts";
 import type { Op, OpResult, UiError } from "./types.ts";
 import { opTarget } from "./view.ts";
@@ -43,6 +43,11 @@ function invalid(error: Schema.SchemaError): UiError {
 
 const NoContent = Schema.Undefined;
 
+/** The debrief takes as long as its models do, one after the other. */
+const DEBRIEF_WITHIN_MS = 120_000;
+/** Ending a session does not wait longer than this for what is still being saved. */
+const SAVED_WITHIN_MS = 5_000;
+
 export type Actions = ReturnType<typeof createActions>;
 
 export function createActions({ store, http, now, newId, notify }: ActionDeps) {
@@ -51,7 +56,8 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
   const serverNow = () => now() + store.getState().clockOffsetMs;
   /**
    * The last write to each task and timer. The next one to the same row waits for it, so the server gets them in the
-   * order the user made them. Resolves to the reason when the row does not exist because creating it failed.
+   * order the user made them; so does the first one to a step for its task. Resolves to the reason when the row does not
+   * exist because creating it failed.
    */
   const writes = new Map<string, Promise<UiError | null>>();
 
@@ -63,7 +69,8 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
   ): Promise<UiError | null> {
     dispatch({ type: "op.begin", op });
     const row = opTarget(op);
-    const earlier = writes.get(row);
+    const parent = op.kind === "task.create" ? op.task.parentId : null;
+    const earlier = writes.get(row) ?? (parent === null ? undefined : writes.get(parent));
     const send = async () => {
       const missing = earlier && (await earlier);
       if (missing) throw new RequestFailed(missing);
@@ -213,8 +220,11 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
     /** Resolves when the server has the debrief (or gave up waiting for it). */
     async endSession(): Promise<UiError | null> {
       // The debrief is about what the user did until now, so that has to be there first.
-      await Promise.all(writes.values());
-      return sessionRequest("/api/session/end");
+      await Promise.race([
+        Promise.all(writes.values()),
+        new Promise((done) => setTimeout(done, SAVED_WITHIN_MS)),
+      ]);
+      return sessionRequest("/api/session/end", DEBRIEF_WITHIN_MS);
     },
 
     async loadTurns(): Promise<UiError | null> {
@@ -248,6 +258,11 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       }
     },
 
+    /** Finds out whether the browser still has this workspace: `http` tells the page when it does not. */
+    async checkWorkspace(): Promise<void> {
+      await http("GET", "/api/turns?limit=1", TurnLogResponse).catch(() => {});
+    },
+
     async connectedAgents(): Promise<readonly ConnectedAgent[] | UiError> {
       try {
         return (await http("GET", "/api/agents", ConnectedAgentsResponse)).agents;
@@ -266,9 +281,15 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
     },
   };
 
-  async function sessionRequest(path: string): Promise<UiError | null> {
+  async function sessionRequest(path: string, withinMs?: number): Promise<UiError | null> {
     try {
-      const session = await http("POST", path, Session);
+      const session = await http(
+        "POST",
+        path,
+        Session,
+        undefined,
+        withinMs === undefined ? {} : { withinMs },
+      );
       dispatch({ type: "message", message: { type: "session.updated", session } });
       return null;
     } catch (error) {

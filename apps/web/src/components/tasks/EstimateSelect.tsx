@@ -10,14 +10,12 @@ export function EstimateSelect({
   value,
   suggested,
   label,
-  disabled,
   onChange,
 }: {
   value: number | null;
   /** The coach's guess, offered while there is no estimate. */
   suggested?: number | undefined;
   label: string;
-  disabled?: boolean;
   onChange: (minutes: number | null) => void;
 }) {
   const options =
@@ -30,7 +28,6 @@ export function EstimateSelect({
         <button
           aria-label={`Estimate ${label} at ${fmtMinutes(suggested)}, as the coach suggests`}
           className="font-vitask-mono border-vitask-teal/40 text-vitask-teal hover:border-vitask-teal hover:bg-vitask-teal/10 inline-flex h-6 shrink-0 items-center gap-1 rounded border border-dashed px-1.5 text-[11px] tabular-nums transition"
-          disabled={disabled}
           onClick={() => onChange(suggested)}
           title="The coach's guess: click to use it"
           type="button"
@@ -47,7 +44,6 @@ export function EstimateSelect({
             ? "border-vitask-border text-vitask-text-tertiary w-9 border-dashed opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 max-sm:opacity-100"
             : "border-vitask-border text-vitask-text-secondary w-12",
         )}
-        disabled={disabled}
         onChange={(event) =>
           onChange(event.target.value === "" ? null : Number(event.target.value))
         }

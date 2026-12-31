@@ -11,6 +11,10 @@ export type SocketEnv = {
   setTimeout: (fn: () => void, ms: number) => unknown;
   clearTimeout: (handle: unknown) => void;
   isOnline: () => boolean;
+  /** The server did not let the socket in, or could not be reached. */
+  onRefused: () => void;
+  /** The server greeted the page with another workspace than before. */
+  onOtherWorkspace: () => void;
 };
 
 const decodeMessage = Schema.decodeUnknownResult(Schema.fromJsonString(ServerMessage));
@@ -19,6 +23,8 @@ const BACKOFF_BASE_MS = 500;
 const BACKOFF_MAX_MS = 30_000;
 const PING_EVERY_MS = 25_000;
 const PONG_WITHIN_MS = 10_000;
+/** While the user waits for it. */
+const PONG_SOON_MS = 3_000;
 
 /** Delay before reconnect attempt `attempt` (1-based): exponential, capped, with jitter in [50%, 100%]. */
 export function backoffMs(attempt: number, random: number): number {
@@ -38,12 +44,18 @@ export class LiveSocket {
   #retryTimer: unknown = null;
   #pingTimer: unknown = null;
   #pongTimer: unknown = null;
+  #workspaceId: string | null = null;
 
   constructor(
     private readonly url: string,
     private readonly dispatch: (action: Action) => void,
     private readonly env: SocketEnv,
   ) {}
+
+  /** The workspace that the page shows, once the server has said. */
+  get workspaceId(): string | null {
+    return this.#workspaceId;
+  }
 
   start(): void {
     this.#stopped = false;
@@ -57,9 +69,16 @@ export class LiveSocket {
     this.#socket = null;
   }
 
-  /** The browser came back online, or the tab became visible: retry now instead of waiting out the backoff. */
-  retryNow(): void {
-    if (this.#stopped || this.#socket) return;
+  /**
+   * The browser came back online, or the tab became visible: retry now instead of waiting out the backoff, and make sure
+   * that a connection from before is still alive.
+   */
+  checkNow(): void {
+    if (this.#stopped) return;
+    if (this.#socket) {
+      if (this.#socket.readyState === 1) this.#ping(PONG_SOON_MS);
+      return;
+    }
     this.env.clearTimeout(this.#retryTimer);
     this.#connect();
   }
@@ -68,14 +87,16 @@ export class LiveSocket {
     this.#retryTimer = null;
     if (!this.env.isOnline()) {
       this.dispatch({ type: "connection", connection: { status: "offline" } });
-      return; // `retryNow` runs on the browser's `online` event
+      return; // `checkNow` runs on the browser's `online` event
     }
     if (!this.#everOpened)
       this.dispatch({ type: "connection", connection: { status: "connecting" } });
     const socket = this.env.createSocket(this.url);
     this.#socket = socket;
+    let opened = false;
     socket.onopen = () => {
       if (this.#socket !== socket) return;
+      opened = true;
       this.#everOpened = true;
       this.#attempt = 0;
       this.dispatch({ type: "connection", connection: { status: "open" } });
@@ -87,9 +108,8 @@ export class LiveSocket {
     };
     socket.onclose = () => {
       if (this.#socket !== socket) return;
-      this.#socket = null;
-      this.#clearTimers();
-      if (!this.#stopped) this.#scheduleReconnect();
+      if (!opened) this.env.onRefused();
+      this.#reconnect();
     };
     socket.onerror = () => {}; // a close event follows
   }
@@ -104,7 +124,10 @@ export class LiveSocket {
     }
     this.#schedulePing(); // any message proves the line is alive
     if (message.success.type === "hello") {
-      const { snapshot } = message.success;
+      const { snapshot, workspaceId } = message.success;
+      if (this.#workspaceId !== null && this.#workspaceId !== workspaceId)
+        return this.env.onOtherWorkspace();
+      this.#workspaceId = workspaceId;
       return this.dispatch({ type: "snapshot", snapshot, receivedAt: this.env.now() });
     }
     this.dispatch({ type: "message", message: message.success });
@@ -117,11 +140,24 @@ export class LiveSocket {
   #schedulePing(): void {
     this.env.clearTimeout(this.#pingTimer);
     this.env.clearTimeout(this.#pongTimer);
-    this.#pingTimer = this.env.setTimeout(() => {
-      this.#send({ type: "ping" });
-      // No answer: the connection is dead even if the browser has not noticed.
-      this.#pongTimer = this.env.setTimeout(() => this.#socket?.close(4000), PONG_WITHIN_MS);
-    }, PING_EVERY_MS);
+    this.#pingTimer = this.env.setTimeout(() => this.#ping(PONG_WITHIN_MS), PING_EVERY_MS);
+  }
+
+  #ping(answerWithinMs: number): void {
+    this.env.clearTimeout(this.#pingTimer);
+    this.env.clearTimeout(this.#pongTimer);
+    this.#send({ type: "ping" });
+    // No answer: the connection is dead. The browser may take a minute more to say so, so this does not wait for it.
+    this.#pongTimer = this.env.setTimeout(() => {
+      this.#socket?.close(4000);
+      if (this.#socket) this.#reconnect();
+    }, answerWithinMs);
+  }
+
+  #reconnect(): void {
+    this.#socket = null;
+    this.#clearTimers();
+    if (!this.#stopped) this.#scheduleReconnect();
   }
 
   #scheduleReconnect(): void {

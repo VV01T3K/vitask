@@ -14,8 +14,12 @@ export const MIGRATIONS: readonly (readonly [name: string, sql: string])[] = [
 
 const BOOKKEEPING = `CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)`;
 
+/** The databases that this isolate has seen up to date. */
+const upToDate = new WeakSet<D1Database>();
+
 /** Applies the migrations the database has not recorded yet, each in one transaction with its record. */
 export async function applyMigrations(db: D1Database): Promise<void> {
+  if (upToDate.has(db)) return;
   await db.prepare(BOOKKEEPING).run();
   const applied = async () => {
     const { results } = await db.prepare("SELECT name FROM d1_migrations").all<{ name: string }>();
@@ -38,4 +42,5 @@ export async function applyMigrations(db: D1Database): Promise<void> {
       if (!(await applied()).has(name)) throw error;
     }
   }
+  upToDate.add(db);
 }

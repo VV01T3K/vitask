@@ -4,8 +4,8 @@ import { toast } from "sonner";
 
 import { describeError } from "../lib/errors.ts";
 import { type Actions, createActions } from "./actions.ts";
-import { http } from "./api.ts";
-import { onWorkspaceChange } from "./auth.ts";
+import { createHttp } from "./api.ts";
+import { onWorkspaceChange, reloadLostWorkspace } from "./auth.ts";
 import { LiveSocket } from "./socket.ts";
 import { createStore, type Store } from "./store.ts";
 import type { State } from "./types.ts";
@@ -15,8 +15,15 @@ export type Client = { store: Store; actions: Actions; socket: LiveSocket };
 /** The app's single connection to its workspace: store, WebSocket and actions. */
 export function createClient(): Client {
   const store = createStore();
+  const actions = createActions({
+    store,
+    http: createHttp({ id: () => socket.workspaceId, onLost: reloadLostWorkspace }),
+    now: Date.now,
+    newId: () => crypto.randomUUID(),
+    notify: (error) => toast.error(describeError(error)),
+  });
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new LiveSocket(
+  const socket: LiveSocket = new LiveSocket(
     `${protocol}//${location.host}${WS_PATH}?protocol=${PROTOCOL_VERSION}`,
     store.dispatch,
     {
@@ -26,21 +33,16 @@ export function createClient(): Client {
       setTimeout: (fn, ms) => window.setTimeout(fn, ms),
       clearTimeout: (handle) => window.clearTimeout(handle as number | undefined),
       isOnline: () => navigator.onLine,
+      onRefused: () => void actions.checkWorkspace(),
+      onOtherWorkspace: reloadLostWorkspace,
     },
   );
-  const actions = createActions({
-    store,
-    http,
-    now: Date.now,
-    newId: () => crypto.randomUUID(),
-    notify: (error) => toast.error(describeError(error)),
-  });
   return { store, actions, socket };
 }
 
 /** Starts the connection; returns a stop function. Call after `bootstrap` set the cookie. */
 export function connect({ socket }: Client): () => void {
-  const retry = () => socket.retryNow();
+  const retry = () => socket.checkNow();
   const onVisible = () => {
     if (document.visibilityState === "visible") retry();
   };

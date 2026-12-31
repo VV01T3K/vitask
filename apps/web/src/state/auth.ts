@@ -19,8 +19,26 @@ export const authClient = createAuthClient({
  * snapshot and the WebSocket then belong to the new workspace.
  */
 export function reloadWorkspace(): void {
-  otherTabs.postMessage("workspace");
+  tellOtherTabs();
   window.location.assign("/dashboard");
+}
+
+/** Has the other tabs start over too. */
+export const tellOtherTabs = () => otherTabs.postMessage("workspace");
+
+const LOST = "vitask:workspace-lost";
+
+/** Starts over because the browser's cookies lead to another workspace than the page shows; `takeLostNotice` says so. */
+export function reloadLostWorkspace(): void {
+  sessionStorage.setItem(LOST, "yes");
+  window.location.reload();
+}
+
+/** What to tell the user after `reloadLostWorkspace`, once. */
+export function takeLostNotice(): string | null {
+  if (sessionStorage.getItem(LOST) === null) return null;
+  sessionStorage.removeItem(LOST);
+  return "Your sign-in changed, so this page was reloaded. Check whether your last change was saved.";
 }
 
 const otherTabs = new BroadcastChannel("vitask");

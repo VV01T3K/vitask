@@ -18,7 +18,6 @@ type TaskItemProps = {
   hype: Hype | undefined;
   /** The minutes the coach suggests for a task. */
   suggested: (id: string) => number | undefined;
-  pending: (id: string) => boolean;
   /** Tasks that are finished and play their check before they move. */
   finishing: ReadonlySet<string>;
   onComplete: (id: string) => void;
@@ -30,7 +29,6 @@ export function TaskItem({
   steps,
   hype,
   suggested,
-  pending,
   finishing,
   onComplete,
   now,
@@ -38,7 +36,6 @@ export function TaskItem({
   const [addingStep, setAddingStep] = useState(false);
   const notes = useNotes(task);
   const actions = useActions();
-  const isPending = pending(task.id);
   const doneSteps = steps.filter((step) => step.status === "done").length;
   const stepMinutes = steps.reduce(
     (sum, step) => sum + (step.status === "open" ? (step.estimateMinutes ?? 0) : 0),
@@ -70,7 +67,6 @@ export function TaskItem({
             </span>
           ) : null}
           <EstimateSelect
-            disabled={isPending}
             label={task.title}
             onChange={(minutes) => void actions.setEstimate(task.id, minutes)}
             suggested={suggested(task.id)}
@@ -80,7 +76,6 @@ export function TaskItem({
             aria-expanded={addingStep}
             aria-label={`Add a step to ${task.title}`}
             className="text-vitask-text-secondary hover:text-vitask-accent hover:bg-vitask-accent/10 hover:border-vitask-accent/30 inline-flex size-7 shrink-0 items-center justify-center rounded border border-transparent opacity-55 transition group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100"
-            disabled={isPending}
             onClick={() => setAddingStep((open) => !open)}
             title="Add a step"
             type="button"
@@ -90,7 +85,6 @@ export function TaskItem({
           <button
             aria-label={`Delete ${task.title}`}
             className={deleteClass}
-            disabled={isPending}
             onClick={() => void actions.deleteTask(task.id)}
             type="button"
           >
@@ -110,7 +104,6 @@ export function TaskItem({
               finishing={finishing.has(step.id)}
               key={step.id}
               onComplete={() => onComplete(step.id)}
-              pending={pending(step.id)}
               step={step}
               suggested={suggested(step.id)}
             />
@@ -121,7 +114,7 @@ export function TaskItem({
                 autoFocus
                 compact
                 label={`New step for ${task.title}`}
-                onAdd={(title) => actions.addTask({ title, parentId: task.id })}
+                onAdd={(id, title) => actions.addTask({ id, title, parentId: task.id })}
                 placeholder="Next small step..."
               />
             </li>
@@ -310,13 +303,11 @@ function DoneRow({
 function StepRow({
   step,
   suggested,
-  pending,
   finishing,
   onComplete,
 }: {
   step: Task;
   suggested: number | undefined;
-  pending: boolean;
   finishing: boolean;
   onComplete: () => void;
 }) {
@@ -346,7 +337,6 @@ function StepRow({
         {notes.button}
         {!done ? (
           <EstimateSelect
-            disabled={pending}
             label={step.title}
             onChange={(minutes) => void actions.setEstimate(step.id, minutes)}
             suggested={suggested}
@@ -356,7 +346,6 @@ function StepRow({
         <button
           aria-label={`Delete step ${step.title}`}
           className={deleteClass}
-          disabled={pending}
           onClick={() => void actions.deleteTask(step.id)}
           type="button"
         >

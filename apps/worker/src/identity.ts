@@ -28,7 +28,9 @@ export type Identity = {
   readonly workspaceId: string;
   /** What lets the request in; without a session it is the anonymous cookie. */
   readonly session?: AccountSession;
-  /** Set when the request had no usable anonymous cookie and a new anonymous workspace was minted. */
+  /** The request had no usable anonymous cookie, so this is a new anonymous workspace. */
+  readonly isNew?: true;
+  /** Starts the anonymous cookie's year, again with every snapshot. */
   readonly setCookie?: string;
 };
 
@@ -110,7 +112,7 @@ export async function workspaceForNewAccount(
 
 /**
  * Which workspace a request reaches: the signed-in account's, else the anonymous one its cookie names. Without
- * either, a new anonymous workspace is minted, or refused with `mint: false` (WebSocket upgrades). `secure` marks
+ * either, a new anonymous workspace is minted, or refused with `mint: false`. `secure` marks
  * the cookie `Secure`; it follows the app's configured URL, not the request (behind a proxy the request is http).
  */
 export async function resolveIdentity(
@@ -122,10 +124,9 @@ export async function resolveIdentity(
   const session = await accounts.session(request, options.fresh);
   if (session) return { workspaceId: session.workspaceId, session };
   const anonymous = await anonymousWorkspace(request.headers.get("Cookie"), secret, accounts);
-  if (anonymous) return { workspaceId: anonymous };
-  if (!options.mint) return undefined;
-  const workspaceId = newWorkspaceId();
+  if (!options.mint) return anonymous ? { workspaceId: anonymous } : undefined;
+  const workspaceId = anonymous ?? newWorkspaceId();
   const secure = options.secure ? "; Secure" : "";
   const cookie = `${COOKIE}=${workspaceId}.${await sign(secret, workspaceId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR_SECONDS}${secure}`;
-  return { workspaceId, setCookie: cookie };
+  return { workspaceId, setCookie: cookie, ...(anonymous ? {} : { isNew: true }) };
 }

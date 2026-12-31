@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { describeChange } from "../lib/changes.ts";
 import { describeError } from "../lib/errors.ts";
+import { takeLostNotice } from "../state/auth.ts";
 import { useClient } from "../state/client.tsx";
 import { buttonClass, cx } from "./ui.tsx";
 
@@ -67,6 +68,10 @@ const AGENT = (
 /** Toasts for what the coach writes (a cheer for a finished task, a care nudge) and for what an agent changes. */
 export function Notifications() {
   const { store, actions } = useClient();
+  useEffect(() => {
+    const notice = takeLostNotice();
+    if (notice) toast.warning(notice, { duration: 15_000 });
+  }, []);
   useEffect(
     () =>
       store.onMessage((message) => {

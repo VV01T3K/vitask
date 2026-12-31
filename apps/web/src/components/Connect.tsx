@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { destination } from "../lib/destination.ts";
 import { linkHandler } from "../lib/router.ts";
-import { authClient } from "../state/auth.ts";
+import { authClient, tellOtherTabs } from "../state/auth.ts";
 import { MenuButton } from "./AccountMenu.tsx";
 import { Header } from "./Header.tsx";
 import { ErrorText } from "./ui.tsx";
@@ -87,7 +87,7 @@ export function ConnectSignIn() {
         busy={busy === "sign-in"}
         disabled={busy !== null}
         icon={<KeyRound aria-hidden="true" size={14} />}
-        onClick={() => void run("sign-in", () => authClient.signIn.passkey())}
+        onClick={() => void run("sign-in", () => authClient.signIn.passkey(), tellOtherTabs)}
         variant="primary"
       >
         Sign in with a passkey

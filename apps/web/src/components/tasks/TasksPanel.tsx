@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useServerNow } from "../../hooks/useServerNow.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
 import type { State } from "../../state/types.ts";
-import { isPendingOp, taskTree, viewTasks } from "../../state/view.ts";
+import { taskTree, viewTasks } from "../../state/view.ts";
 import { SectionLabel } from "../ui.tsx";
 import { AddTaskInput } from "./AddTaskInput.tsx";
 import { TaskItem } from "./TaskItem.tsx";
@@ -33,7 +33,6 @@ export function TasksPanel() {
   );
   const hypes = server?.hypes ?? [];
   const suggested = (id: string) => server?.sizes.find((size) => size.taskId === id)?.minutes;
-  const pending = (id: string) => isPendingOp(state, id);
   const complete = (id: string) => {
     void actions.completeTask(id);
     setFinishing((ids) => new Set(ids).add(id));
@@ -57,7 +56,7 @@ export function TasksPanel() {
       <AddTaskInput
         autoFocus
         label="Add task"
-        onAdd={(title) => actions.addTask({ title })}
+        onAdd={(id, title) => actions.addTask({ id, title })}
         placeholder="What are you working on..."
       />
 
@@ -74,7 +73,6 @@ export function TasksPanel() {
             key={task.id}
             now={now}
             onComplete={complete}
-            pending={pending}
             steps={steps}
             suggested={suggested}
             task={task}
@@ -98,7 +96,6 @@ export function TasksPanel() {
             key={task.id}
             now={now}
             onComplete={complete}
-            pending={pending}
             steps={steps}
             suggested={suggested}
             task={task}
