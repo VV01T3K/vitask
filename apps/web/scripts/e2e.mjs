@@ -206,6 +206,30 @@ try {
   const { authContext, authPage, cdp, authenticatorId } = await passkeyBrowser();
   const kept = "Keep this across devices";
   const taskButton = () => authPage.getByRole("button", { name: `Mark ${kept} complete` });
+  /** Another live connection with the browser's cookies, as a second tab has; `ended` waits for the server to end it. */
+  const openConnection = async () => {
+    const cookies = await authContext.cookies();
+    const socket = new WebSocket(`${base.replace("http", "ws")}/api/ws?protocol=3`, {
+      headers: {
+        Origin: base,
+        Cookie: cookies.map(({ name, value }) => `${name}=${value}`).join("; "),
+      },
+      tls: { rejectUnauthorized: !target },
+    });
+    const closed = new Promise((done) =>
+      socket.addEventListener("close", ({ code }) => done(code)),
+    );
+    await new Promise((ready, failed) => {
+      socket.addEventListener("message", ready, { once: true });
+      socket.addEventListener("error", () => failed(new Error("no connection")), { once: true });
+    });
+    return {
+      async ended() {
+        const code = await Promise.race([closed, sleep(5_000)]);
+        if (code !== 4001) throw new Error(`the old connection is still there (${code})`);
+      },
+    };
+  };
   const openDashboard = async () => {
     await authPage.goto(`${base}/dashboard`);
     await authPage.getByText("live", { exact: true }).waitFor({ timeout: 15_000 });
@@ -219,12 +243,15 @@ try {
       await input.fill(kept);
       await input.press("Enter");
       await taskButton().waitFor({ timeout: 10_000 });
+      const anonymous = await openConnection();
       await authPage.getByRole("button", { name: "Save workspace" }).click();
       await authPage.getByRole("dialog", { name: "Save your workspace" }).waitFor();
       await sleep(200);
       await authPage.screenshot({ path: join(shots, "account-anonymous.png") });
       await authPage.getByRole("button", { name: "Create account with a passkey" }).click();
       await authPage.getByRole("dialog", { name: "Signed in" }).waitFor({ timeout: 15_000 });
+      await anonymous.ended();
+      await authPage.getByText("live", { exact: true }).waitFor({ timeout: 15_000 });
       await authPage.screenshot({ path: join(shots, "account-signed-in.png") });
       await authPage.keyboard.press("Escape");
       await openDashboard(); // a reload: the server now finds the workspace through the session
@@ -236,13 +263,21 @@ try {
     },
   );
 
-  await step("signing out leaves a fresh anonymous workspace", async () => {
+  await step("signing out leaves a fresh anonymous workspace, in every tab", async () => {
+    const otherTab = await authContext.newPage();
+    await otherTab.goto(`${base}/dashboard`);
+    const inOtherTab = otherTab.getByRole("button", { name: `Mark ${kept} complete` });
+    await inOtherTab.waitFor({ timeout: 15_000 });
+    const connection = await openConnection();
     await authPage.getByRole("button", { name: "Account", exact: true }).click();
     await authPage.getByRole("button", { name: "Sign out" }).click();
     await authPage.waitForURL(`${base}/dashboard`);
     await authPage.getByRole("button", { name: "Save workspace" }).waitFor({ timeout: 15_000 });
     await authPage.getByText("live", { exact: true }).waitFor({ timeout: 15_000 });
     if (await taskButton().count()) throw new Error("the account's task is visible after sign-out");
+    await inOtherTab.waitFor({ state: "detached", timeout: 10_000 });
+    await connection.ended();
+    await otherTab.close();
   });
 
   await step("signing in with the passkey brings the task back", async () => {

@@ -22,6 +22,12 @@ export const mcpUrl = (appUrl: string) => `${appUrl}/mcp`;
 /** The one thing an agent can be allowed: to work in the user's workspace. */
 export const AGENT_SCOPE = "workspace";
 
+/**
+ * Closes the live connections of a workspace that a session let in, or, with null, the anonymous cookie. A connection
+ * is only checked when it opens, so whatever ends that right has to close it.
+ */
+export type CloseSockets = (workspaceId: string, sessionId: string | null) => Promise<void>;
+
 type Adapter = {
   count(query: { model: string; where: { field: string; value: string }[] }): Promise<number>;
 };
@@ -39,7 +45,11 @@ async function ownedBy(adapter: Adapter, workspaceId: string): Promise<boolean> 
  * Better Auth with passkeys, users and sessions in D1. Each account names its workspace object with `workspaceId`;
  * the user-create hook is the one place that picks it, so a sign-up adopts the visitor's anonymous workspace.
  */
-export function authOptions(settings: AuthSettings, database: BetterAuthOptions["database"]) {
+export function authOptions(
+  settings: AuthSettings,
+  database: BetterAuthOptions["database"],
+  closeSockets: CloseSockets = async () => {},
+) {
   const app = new URL(settings.appUrl);
   return {
     appName: "vitask",
@@ -125,6 +135,20 @@ export function authOptions(settings: AuthSettings, database: BetterAuthOptions[
             });
             return { data: { ...user, workspaceId } };
           },
+          // From here on only the account's session reaches the workspace it took over.
+          after: (user) => closeSockets(String(user["workspaceId"]), null),
+        },
+      },
+      session: {
+        delete: {
+          after: async (session, ctx) => {
+            if (!ctx) throw new Error("Sessions only end through the auth endpoints");
+            const user = await ctx.context.adapter.findOne<{ workspaceId: string }>({
+              model: "user",
+              where: [{ field: "id", value: session.userId }],
+            });
+            if (user) await closeSockets(user.workspaceId, session.id);
+          },
         },
       },
     },
@@ -148,19 +172,29 @@ export function authOptions(settings: AuthSettings, database: BetterAuthOptions[
 
 export type Auth = ReturnType<typeof betterAuth<ReturnType<typeof authOptions>>>;
 
-export function createAuth(settings: AuthSettings, database: D1Database): Auth {
-  return betterAuth(authOptions(settings, database));
+export function createAuth(
+  settings: AuthSettings,
+  database: D1Database,
+  closeSockets: CloseSockets,
+): Auth {
+  return betterAuth(authOptions(settings, database, closeSockets));
 }
 
 export function accountsFor(auth: Auth): Accounts {
   return {
-    async sessionWorkspace(request) {
+    async session(request) {
       // Read only: refreshing the session and its cookies is the auth handler's job (the client calls it).
-      const session = await auth.api.getSession({
+      const found = await auth.api.getSession({
         headers: request.headers,
         query: { disableRefresh: true },
       });
-      return session?.user.workspaceId;
+      if (!found) return undefined;
+      const { session, user } = found;
+      return {
+        id: session.id,
+        expiresAt: session.expiresAt.getTime(),
+        workspaceId: user.workspaceId,
+      };
     },
     async owns(workspaceId) {
       return ownedBy((await auth.$context).adapter, workspaceId);

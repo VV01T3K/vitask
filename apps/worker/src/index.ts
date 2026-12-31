@@ -9,6 +9,7 @@ import { authSettings, coaching, type Env } from "./env.ts";
 import { apiError, originAllowed, withSecurityHeaders } from "./http.ts";
 import { resolveIdentity } from "./identity.ts";
 import { handleMcp } from "./mcp.ts";
+import { admit } from "./sockets.ts";
 
 export { WorkspaceObject } from "./workspace-object.ts";
 
@@ -33,7 +34,9 @@ const openApp = Effect.fnUntraced(function* (env: Env) {
   yield* coaching(env);
   const auth = yield* Effect.promise(async () => {
     if (env.D1_MIGRATIONS === "apply") await applyMigrations(env.DB);
-    const created = createAuth(settings, env.DB);
+    const created = createAuth(settings, env.DB, (workspaceId, sessionId) =>
+      env.WORKSPACE.getByName(workspaceId).closeSockets(sessionId),
+    );
     await created.$context;
     return created;
   });
@@ -95,7 +98,9 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
     return apiError("unauthorized", "Load /api/snapshot first to get a workspace cookie");
 
   const workspace = env.WORKSPACE.getByName(identity.workspaceId);
-  const response = yield* Effect.promise(() => workspace.fetch(request));
+  const response = yield* Effect.promise(() =>
+    workspace.fetch(upgrade ? admit(request, identity.session) : request),
+  );
   if (!identity.setCookie) return response;
   const withCookie = new Response(response.body, response);
   withCookie.headers.append("Set-Cookie", identity.setCookie);

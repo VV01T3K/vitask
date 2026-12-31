@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import { layerApi } from "./api.ts";
 import { coaching, type Env } from "./env.ts";
 import { apiError } from "./http.ts";
+import { admission, closeSocket, openSockets, socketTag } from "./sockets.ts";
 import { type ToolName, TOOLS } from "./tools.ts";
 
 const decodeMessage = Schema.decodeUnknownResult(Schema.fromJsonString(ClientMessage), STRICT);
@@ -99,9 +100,16 @@ export class WorkspaceObject extends DurableObject<Env> {
       );
     }
     const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server);
+    const { tag, expiresAt } = admission(request);
+    this.ctx.acceptWebSocket(server, [tag]);
+    server.serializeAttachment({ expiresAt });
     server.send(await this.#hello());
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Closes the sockets that a session let in, or, with null, the anonymous cookie. */
+  closeSockets(sessionId: string | null): void {
+    for (const socket of this.ctx.getWebSockets(socketTag(sessionId))) closeSocket(socket);
   }
 
   #hello(): Promise<string> {
@@ -115,13 +123,11 @@ export class WorkspaceObject extends DurableObject<Env> {
 
   #broadcast(message: ServerMessage): void {
     const payload = text(message);
-    for (const socket of this.ctx.getWebSockets()) {
-      // A socket that is closing stays in the list until its close handler ran, and `send` on it throws.
-      if (socket.readyState === WebSocket.OPEN) socket.send(payload);
-    }
+    for (const socket of openSockets(this.ctx.getWebSockets(), Date.now())) socket.send(payload);
   }
 
   override async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    if (openSockets([socket], Date.now()).length === 0) return;
     const message = decodeMessage(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
     if (message._tag === "Failure") {
       socket.send(text({ type: "error", error: invalidInput(message.failure) }));

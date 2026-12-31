@@ -19,5 +19,14 @@ export const authClient = createAuthClient({
  * snapshot and the WebSocket then belong to the new workspace.
  */
 export function reloadWorkspace(): void {
+  otherTabs.postMessage("workspace");
   window.location.assign("/dashboard");
+}
+
+const otherTabs = new BroadcastChannel("vitask");
+
+/** Runs `reload` when another tab signed in or out: what this one shows then belongs to someone else. */
+export function onWorkspaceChange(reload: () => void): () => void {
+  otherTabs.addEventListener("message", reload);
+  return () => otherTabs.removeEventListener("message", reload);
 }
