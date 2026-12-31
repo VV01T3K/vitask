@@ -1,11 +1,12 @@
 import type { CareTimer } from "@vitask/protocol";
-import { Plus } from "lucide-react";
+import { Bell, BellOff, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { useAlarm } from "../../hooks/useAlarm.ts";
 import { useServerNow } from "../../hooks/useServerNow.ts";
 import { describeError } from "../../lib/errors.ts";
+import { canNotify, useNotifications } from "../../lib/notifications.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
 import type { State } from "../../state/types.ts";
 import { viewTimers, waitingNudges } from "../../state/view.ts";
@@ -33,7 +34,10 @@ export function TimersPanel() {
 
   return (
     <section aria-labelledby="timers-heading" className="flex min-w-0 flex-col gap-3">
-      <SectionLabel id="timers-heading">care timers</SectionLabel>
+      <div className="flex items-center justify-between">
+        <SectionLabel id="timers-heading">care timers</SectionLabel>
+        {canNotify ? <NotifyButton /> : null}
+      </div>
       <div className="flex min-w-0 flex-col gap-2">
         {timers.map((timer) => (
           <TimerCard
@@ -70,5 +74,30 @@ export function TimersPanel() {
         />
       ) : null}
     </section>
+  );
+}
+
+/** Turns on system notifications for nudges, for while the user is in another tab or app. */
+function NotifyButton() {
+  const [on, setOn] = useNotifications();
+
+  async function toggle() {
+    if ((await setOn(!on)) || on) return;
+    toast.warning(
+      "Your browser blocks notifications from vitask. Allow them in its site settings.",
+    );
+  }
+
+  return (
+    <button
+      aria-pressed={on}
+      className="text-vitask-text-secondary hover:text-vitask-accent inline-flex items-center gap-1.5 text-xs transition"
+      onClick={() => void toggle()}
+      title="Shows breaks as system notifications while vitask is open in the background"
+      type="button"
+    >
+      {on ? <Bell aria-hidden="true" size={12} /> : <BellOff aria-hidden="true" size={12} />}
+      {on ? "Notifications on" : "Notify me"}
+    </button>
   );
 }
