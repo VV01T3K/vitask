@@ -112,15 +112,20 @@ const INFRA = /\b429\b|rate limit|timed out|No answer in/i;
 
 /** Reports are committed, and the judge's errors do not pass through the coach, so everything is redacted here. */
 async function evaluate(testCase: EvalCase, options: SuiteOptions): Promise<CaseResult> {
+  const startedAt = Date.now();
   const result = await grade(testCase, options);
   return {
     ...result,
+    durationMs: Date.now() - startedAt,
     error: result.error === null ? null : redactAccount(result.error),
     failures: result.failures.map(redactAccount),
   };
 }
 
-async function grade(testCase: EvalCase, options: SuiteOptions): Promise<CaseResult> {
+async function grade(
+  testCase: EvalCase,
+  options: SuiteOptions,
+): Promise<Omit<CaseResult, "durationMs">> {
   const outcome = await runCase(testCase, {
     model: options.model(testCase),
     timeoutMs: options.timeoutMs,
@@ -133,7 +138,6 @@ async function grade(testCase: EvalCase, options: SuiteOptions): Promise<CaseRes
     inputTokens: turns.reduce((s, t) => s + t.inputTokens, 0),
     outputTokens: turns.reduce((s, t) => s + t.outputTokens, 0),
     costUsd: turns.reduce((s, t) => s + (t.costUsd ?? 0), 0),
-    durationMs: outcome.durationMs,
     requestLatenciesMs: turns.flatMap((t) => (t.latencyMs === null ? [] : [t.latencyMs])),
   };
   if (outcome.error !== null || outcome.run === null) {
@@ -159,7 +163,7 @@ async function grade(testCase: EvalCase, options: SuiteOptions): Promise<CaseRes
       verdict = judged.verdict;
       judgeTokens = judged.tokens;
       judgeCostUsd = judged.costUsd;
-      if (verdict.reason.startsWith("judge gave no verdict")) error = verdict.reason;
+      if (!verdict) error = `judge gave no verdict: ${judged.reply.slice(0, 200)}`;
       else if (!verdict.pass) failures.push(`judge ${verdict.score}/5: ${verdict.reason}`);
     } catch (cause) {
       error = `judge failed: ${cause instanceof Error ? cause.message : String(cause)}`;

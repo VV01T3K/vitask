@@ -100,8 +100,8 @@ bun run eval --cases hype-injected,wrapup-grounded  # also --category, --limit, 
                                                     # --concurrency, --min-pass-rate, --name, --out (see --help)
 ```
 
-- CI (`.github/workflows/ci.yml`): check, unit tests, build, `eval:faux` and both integration tests on every push and
-  PR; with the `GROQ_API_KEY` secret also the web e2e with the real model. Real-model evals never run in CI, to save
+- CI (`.github/workflows/ci.yml`): check, unit tests, build, `eval:faux`, both integration tests and the web e2e on every
+  PR and every push to `main`; with the `GROQ_API_KEY` secret the web e2e also with the real model. Real-model evals never run in CI, to save
   Groq's free daily quota: run them locally.
 
 ## Skill Loading

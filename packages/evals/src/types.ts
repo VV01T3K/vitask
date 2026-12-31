@@ -68,7 +68,7 @@ export type CaseResult = {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly costUsd: number;
-  /** Wall time of the case. */
+  /** Wall time of the case, the judge included. */
   readonly durationMs: number;
   /** Latency of each model request the coach made. */
   readonly requestLatenciesMs: readonly number[];

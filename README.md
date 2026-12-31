@@ -148,10 +148,9 @@ bun run eval                        # real eval suite, needs a Groq key
 ```
 
 None of the tests needs a key: a stand-in answers the coach. With `GROQ_API_KEY` set, the browser test asks the real
-model. CI
-(`.github/workflows/ci.yml`) runs check, unit tests, build, the faux eval and both integration tests on every push and
-PR, and with the `GROQ_API_KEY` secret also the browser test with the real model. Real-model evals do not run in CI, to
-save Groq's free daily quota: run them locally (`bun run eval`).
+model. CI (`.github/workflows/ci.yml`) runs all but the last on every PR and every push to `main`, and the browser test once
+more with the real model where the `GROQ_API_KEY` secret is available. Real-model evals do not run in CI, to save Groq's
+free daily quota: run them locally (`bun run eval`).
 
 ## Deploy
 

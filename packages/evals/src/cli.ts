@@ -24,8 +24,8 @@ const { values } = parseArgs({
     cases: { type: "string" },
     category: { type: "string" },
     limit: { type: "string" },
-    concurrency: { type: "string", default: "2" },
-    budget: { type: "string", default: "0.5" },
+    concurrency: { type: "string" },
+    budget: { type: "string" },
     "min-pass-rate": { type: "string" },
     out: { type: "string", default: join(HERE, "..", "reports") },
     name: { type: "string" },
@@ -48,14 +48,29 @@ if (values.help) {
   process.exit(0);
 }
 
+/** A mistyped option must not quietly run nothing, or switch a limit off. */
+function number(option: "limit" | "concurrency" | "budget" | "min-pass-rate"): number | undefined {
+  const text = values[option];
+  if (text === undefined) return undefined;
+  const value = text.trim() === "" ? Number.NaN : Number(text);
+  const count = option === "limit" || option === "concurrency";
+  const valid = count
+    ? Number.isInteger(value) && value >= 1
+    : value >= 0 && value <= (option === "min-pass-rate" ? 1 : Infinity);
+  if (!valid) throw new Error(`--${option} cannot be ${JSON.stringify(text)}`);
+  return value;
+}
+
 function selectCases(): [EvalCase, ...EvalCase[]] {
   let cases = [...DATASET];
   if (values.cases) {
-    const ids = new Set(values.cases.split(","));
-    cases = cases.filter((c) => ids.has(c.id));
+    const ids = values.cases.split(",");
+    const unknown = ids.filter((id) => !DATASET.some((c) => c.id === id));
+    if (unknown.length > 0) throw new Error(`no such case: ${unknown.join(", ")}`);
+    cases = cases.filter((c) => ids.includes(c.id));
   }
   if (values.category) cases = cases.filter((c) => c.category === values.category);
-  if (values.limit) cases = cases.slice(0, Number(values.limit));
+  cases = cases.slice(0, number("limit"));
   const [first, ...rest] = cases;
   if (!first) throw new Error("no cases selected");
   return [first, ...rest];
@@ -79,8 +94,9 @@ const progress =
 
 async function main(): Promise<number> {
   const cases = selectCases();
-  const concurrency = Number(values.concurrency);
-  const budgetUsd = Number(values.budget);
+  const concurrency = number("concurrency") ?? 2;
+  const budgetUsd = number("budget") ?? 0.5;
+  const threshold = number("min-pass-rate");
   const suites: SuiteResult[] = [];
 
   if (values.faux) {
@@ -153,8 +169,7 @@ async function main(): Promise<number> {
   const written = await writeReports(values.out, suites, values.name);
   console.log(`\nReports: ${written.join(", ")}`);
 
-  if (values["min-pass-rate"] !== undefined) {
-    const threshold = Number(values["min-pass-rate"]);
+  if (threshold !== undefined) {
     const below = suites.filter((s) => s.summary.passRate < threshold);
     if (below.length > 0) {
       console.error(

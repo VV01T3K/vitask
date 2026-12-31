@@ -54,6 +54,24 @@ jobs:
       - name: Integration test in the container
         run: bun apps/worker/scripts/integration.mjs container
 
+  e2e:
+    name: Web e2e (stand-in model)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Install headless Chromium
+        working-directory: apps/web
+        run: bun --bun playwright install --with-deps chromium
+      # Includes passkey sign-up and sign-in with a virtual authenticator.
+      - name: Web end-to-end test
+        run: bun run test:e2e
+
   # Real-model evals do not run in CI (they would use up Groq's free daily quota); run them locally with `bun run eval`.
   live:
     name: Web e2e with the real model (Groq)
@@ -75,7 +93,7 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::GROQ_API_KEY is not available; skipping the e2e test."
+            echo "::notice::GROQ_API_KEY is not available; the e2e test ran with the stand-in only."
           fi
       - if: steps.key.outputs.available == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,7 +108,6 @@ jobs:
         name: Install headless Chromium
         working-directory: apps/web
         run: bun --bun playwright install --with-deps chromium
-      # Includes passkey sign-up and sign-in with a virtual authenticator.
       - if: steps.key.outputs.available == 'true'
         name: Web end-to-end test
         run: bun run test:e2e
