@@ -20,7 +20,8 @@ The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
 - **Hype.** Completing a task gets a one-line celebration.
 - **Bring your own agent.** Connect Claude, ChatGPT, Cursor or any other MCP client: give it the address, sign in with
   your passkey, allow it. It can then manage your tasks, timers and sessions. You see each change as it happens, can
-  undo what it did to tasks and timers, and disconnect the agent at any time.
+  undo what it did to tasks and timers, and disconnect the agent at any time. With a decision model, the coach warns you
+  about a change that may lose something important or that asks for money or a secret.
   Agents find their way by themselves: `/auth.md` tells them how to get access, `/llms.txt` what the site is.
 - **Wrap-up.** Ending a session writes a debrief from what actually happened: tasks done, breaks taken, focus time.
 - **Activity.** Every model request the coach made, with its tokens, cost and latency.

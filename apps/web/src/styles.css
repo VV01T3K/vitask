@@ -314,7 +314,7 @@
     height: 2px;
     background: color-mix(in srgb, var(--color-vitask-teal) 60%, transparent);
     transform-origin: left;
-    animation: vitaskToastProgress 5s linear forwards;
+    animation: vitaskToastProgress linear forwards;
   }
 
   @keyframes vitaskToastProgress {

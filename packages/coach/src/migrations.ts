@@ -152,6 +152,10 @@ const MIGRATIONS = {
       createdAt INTEGER NOT NULL
     )`;
   }),
+  "0006_change_risk": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`ALTER TABLE changes ADD COLUMN risk TEXT`;
+  }),
 };
 
 export const migrate = Migrator.make({})({

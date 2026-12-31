@@ -195,11 +195,12 @@ export function reduce(state: State, action: Action): State {
         turnsLoaded: true,
       };
     case "changes.loaded": {
-      // The list can be older than what arrived live, and nothing is undone twice.
-      const undone = new Map(
-        state.changes.flatMap((one) => (one.undoneAt === null ? [] : [[one.id, one] as const])),
-      );
-      const changes = action.changes.map((one) => undone.get(one.id) ?? one);
+      // The list can be older than what arrived live; nothing is undone twice, and a risk that was found stays.
+      const live = new Map(state.changes.map((one) => [one.id, one]));
+      const changes = action.changes.map((one) => {
+        const known = live.get(one.id);
+        return known && (known.undoneAt !== null || one.undoneAt === null) ? known : one;
+      });
       return {
         ...state,
         changes: mergeLog(state.changes, changes, CHANGES_KEPT),

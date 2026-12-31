@@ -1,4 +1,4 @@
-import type { AgentAction, AgentChange } from "@vitask/protocol";
+import type { AgentAction, AgentChange, ChangeRisk } from "@vitask/protocol";
 
 const DID: Record<AgentAction, string> = {
   "task.created": "Added task",
@@ -17,6 +17,12 @@ const FIELD: Record<string, string> = {
   estimateMinutes: "estimate",
   intervalSeconds: "interval",
   label: "name",
+};
+
+/** Shown with a change that the user may want to undo. */
+export const RISK: Record<ChangeRisk, string> = {
+  loss: "Check this: something important may be lost.",
+  secrets: "Careful: this asks for money or a secret.",
 };
 
 /** What an agent did, as a line for the user: "Finished task: Report (title, estimate)". */
