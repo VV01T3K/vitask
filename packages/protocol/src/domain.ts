@@ -152,6 +152,8 @@ export const TaskTiming = Schema.Struct({
   urgency: Urgency,
   /** The day the task names, if any. */
   dueOn: Schema.NullOr(Day),
+  /** It is so big or vague that the user may not know how to begin. */
+  stuck: Schema.Boolean,
 });
 export type TaskTiming = typeof TaskTiming.Type;
 
@@ -224,6 +226,7 @@ export const Trigger = Schema.Literals([
   "risk",
   "timing",
   "split",
+  "steps",
 ]);
 export type Trigger = typeof Trigger.Type;
 

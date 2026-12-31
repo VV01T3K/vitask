@@ -206,6 +206,11 @@ export const WorkspaceApi = HttpApi.make("vitask")
           success: Task,
           error: NotFound,
         }),
+        HttpApiEndpoint.post("breakDown", "/:id/steps", {
+          params,
+          success: SplitResponse,
+          error: [NotFound, LimitReached],
+        }),
         HttpApiEndpoint.delete("remove", "/:id", {
           params,
           success: HttpApiSchema.NoContent,

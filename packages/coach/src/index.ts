@@ -6,5 +6,6 @@ export * from "./host.ts";
 export * from "./in-process.ts";
 export * from "./model.ts";
 export * from "./split.ts";
+export * from "./steps.ts";
 export * from "./store.ts";
 export * from "./writer.ts";

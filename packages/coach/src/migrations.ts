@@ -178,6 +178,11 @@ const MIGRATIONS = {
       createdAt INTEGER NOT NULL
     )`;
   }),
+  "0009_steps": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`ALTER TABLE timings ADD COLUMN stuck INTEGER NOT NULL DEFAULT 0`;
+    yield* sql`ALTER TABLE dumps ADD COLUMN taskId TEXT`;
+  }),
 };
 
 export const migrate = Migrator.make({})({

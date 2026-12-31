@@ -171,6 +171,20 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       }
     },
 
+    /** Has the coach add the first steps of a task; resolves to why it has none. */
+    async breakDown(taskId: string): Promise<UiError | null> {
+      try {
+        const options = { withinMs: SPLIT_WITHIN_MS };
+        const path = `/api/tasks/${taskId}/steps`;
+        const { added } = await http("POST", path, SplitResponse, undefined, options);
+        return added > 0
+          ? null
+          : { code: "internal", message: "The coach has no steps for this right now." };
+      } catch (error) {
+        return toUiError(error);
+      }
+    },
+
     completeTask(taskId: string) {
       return patchTask(taskId, { status: "done", completedAt: serverNow() }, () =>
         http("POST", `/api/tasks/${taskId}/complete`, Task),

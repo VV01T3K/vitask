@@ -27,6 +27,8 @@ const TimerRow = Schema.Struct({
   isDefault: Schema.BooleanFromBit,
 });
 
+const TimingRow = Schema.Struct({ ...TaskTiming.fields, stuck: Schema.BooleanFromBit });
+
 /** The images are JSON columns. */
 const ChangeRow = Schema.Struct({
   ...StoredChange.fields,
@@ -46,6 +48,8 @@ const DUMPS_KEPT = 20;
 /** Notes to split into tasks; `added` is null until that is done. */
 const Dump = Schema.Struct({
   id: Schema.String,
+  /** The task to find steps for, instead of notes. */
+  taskId: Schema.NullOr(Schema.String),
   text: Schema.String,
   added: Schema.NullOr(Schema.Finite),
 });
@@ -218,9 +222,9 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         changes: Changes<Omit<TaskTiming, "taskId"> & { checkAt: number | null }>,
       ) =>
         first(
-          TaskTiming,
+          TimingRow,
           sql`UPDATE timings SET ${set(changes)} WHERE taskId = ${taskId} AND writtenAt = ${writtenAt}
-            RETURNING taskId, urgency, dueOn`,
+            RETURNING taskId, urgency, dueOn, stuck`,
         ),
       /** Gives up on a first guess; a day that is still to be found is looked for again later. */
       failTiming: (
@@ -232,19 +236,25 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
           sql`UPDATE timings SET checkAt = ${checkAt} WHERE taskId = ${taskId} AND writtenAt = ${writtenAt}`,
         ).pipe(Effect.orDie, Effect.asVoid),
       timings: rows(
-        TaskTiming,
-        sql`SELECT taskId, urgency, dueOn FROM timings WHERE urgency IS NOT NULL`,
+        TimingRow,
+        sql`SELECT taskId, urgency, dueOn, stuck FROM timings WHERE urgency IS NOT NULL`,
       ),
 
       /** Records that the coach has to split these notes into tasks, unless it got them before. */
-      claimDump: (id: string, text: string, createdAt: number) =>
+      claimDump: (dump: {
+        readonly id: string;
+        readonly taskId: string | null;
+        readonly text: string;
+        readonly createdAt: number;
+      }) =>
         Effect.andThen(
-          sql`INSERT OR IGNORE INTO dumps ${sql.insert({ id, text, added: null, createdAt })}`,
+          sql`INSERT OR IGNORE INTO dumps ${sql.insert({ ...dump, added: null })}`,
           sql`DELETE FROM dumps WHERE added IS NOT NULL
             AND rowid <= (SELECT MAX(rowid) FROM dumps) - ${DUMPS_KEPT}`,
         ).pipe(Effect.orDie, Effect.asVoid),
-      unsplitDumps: rows(Dump, sql`SELECT id, text, added FROM dumps WHERE added IS NULL`),
-      dump: (id: string) => first(Dump, sql`SELECT id, text, added FROM dumps WHERE id = ${id}`),
+      unsplitDumps: rows(Dump, sql`SELECT id, taskId, text, added FROM dumps WHERE added IS NULL`),
+      dump: (id: string) =>
+        first(Dump, sql`SELECT id, taskId, text, added FROM dumps WHERE id = ${id}`),
       /** The tasks hold the notes now. */
       writeDump: (id: string, added: number) =>
         sql`UPDATE dumps SET added = ${added}, text = '' WHERE id = ${id}`.pipe(

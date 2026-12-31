@@ -59,7 +59,7 @@ queue either. What it still owes the user can be read from its tables:
 | a timer whose `nextFireAt` has passed            | write a nudge             |
 | a size without minutes                           | guess the task's size     |
 | a timing whose `checkAt` has passed              | guess when to do the task |
-| a dump whose `added` is null                     | make tasks of the notes   |
+| a dump whose `added` is null                     | make tasks or steps of it |
 | a `next` without a task                          | pick a task to start with |
 | a change whose `risk` is `unchecked`             | look for a risk in it     |
 | a session that is `wrapping_up`                  | write the debrief         |
@@ -92,6 +92,9 @@ results, or none.
 - **Notes.** `POST /api/tasks/split` saves the user's notes, waits for the job that makes tasks of them (`src/split.ts`) and
   returns how many it added. The client picks the id, so sending it again adds nothing twice. Without a usable answer from a
   model every line becomes a task. The tasks are one entry in the change log, under the name "Coach", so one undo takes them back.
+- **First steps.** The same request that sorts a task says whether it is too big or vague to start (`stuck`). For such a task
+  the client offers `POST /api/tasks/:id/steps`: a dump with a `taskId`, for which a model writes up to four steps
+  (`src/steps.ts`). They can be undone like the tasks from notes. Without a model there are none.
 - **Free time.** "I have 15 minutes" asks no model: the client picks from the sizes and the parts of the list that are
   already there (`fittingTasks` in `apps/web/src/state/view.ts`).
 - **Where to start.** When a session starts with two or more open tasks, it
@@ -170,7 +173,7 @@ schemas. Migrations: `packages/coach/src/migrations.ts`.
 | `hypes`      | One celebration per completed task                                                     |
 | `sizes`      | The coach's guess at how long a task without an estimate takes                         |
 | `timings`    | The coach's guess at when to do a task, the day it names, and when to look again       |
-| `dumps`      | Loose notes to make tasks of; without their text once that is done                     |
+| `dumps`      | Loose notes to make tasks of, or a task to find first steps for                        |
 | `next`       | The task the coach suggests to start the latest session with                           |
 | `turns`      | One row per model request: trigger, model, tokens, cost, latency, outcome              |
 | `changes`    | What the user's own agents changed, with the rows before and after, for the undo       |

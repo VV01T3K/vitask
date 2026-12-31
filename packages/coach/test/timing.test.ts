@@ -34,6 +34,7 @@ function decider(urgency: Urgency, ...days: (string | null)[]) {
             probabilities: { [urgency]: 0.9 },
             confidence: 0.9,
           },
+          stuck: { type: "noul", noul: JSON.stringify(state).includes("Thesis") ? 0.9 : 0.4 },
           dated: { type: "noul", noul: days.length > 0 ? 0.9 : 0.1 },
         };
       const choice = days.shift();
@@ -54,7 +55,7 @@ describe("when to do a task", () => {
         const task = yield* coach.createTask({ title: "Learn Spanish", estimateMinutes });
         yield* coach.createTask({ title: "Buy a book", estimateMinutes, parentId: task.id });
         yield* settled;
-        const timing = { taskId: task.id, urgency: "someday" as const, dueOn: null };
+        const timing = { taskId: task.id, urgency: "someday" as const, dueOn: null, stuck: false };
         expect(probe.of("task.timed").map((event) => event.timing)).toEqual([timing]);
         expect((yield* coach.snapshot).timings).toEqual([timing]);
         expect((yield* coach.turns(1))[0]).toMatchObject({ trigger: "timing", outcome: "ok" });
@@ -157,6 +158,37 @@ describe("when to do a task", () => {
         expect((yield* coach.snapshot).timings).toMatchObject([{ urgency: "now" }]);
       }),
       { decider: undone.decider },
+    ),
+  );
+
+  const vague = decider("soon");
+  it(
+    "says when a task is hard to begin, and the coach then adds its first steps on request",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const { id } = yield* coach.createTask({ title: "Thesis", estimateMinutes });
+        yield* settled;
+        expect((yield* coach.snapshot).timings).toMatchObject([{ stuck: true }]);
+        probe.answers.push("- Open a document\n- Write a title\n- c\n- d\n- e");
+        expect(yield* coach.breakDown(id)).toBe(4);
+        const steps = (yield* coach.snapshot).tasks.filter((task) => task.parentId === id);
+        expect(steps[0]?.title).toBe("Open a document");
+        const [change] = yield* coach.changes(1);
+        expect(change).toMatchObject({ agentName: "Coach", undoable: true });
+        // It has steps now.
+        expect(yield* coach.breakDown(id)).toBe(0);
+        expect(probe.questions).toHaveLength(1);
+
+        yield* coach.undoChange(change!.id);
+        probe.answers.push("I would rather not.");
+        expect(yield* coach.breakDown(id)).toBe(0);
+        expect((yield* coach.snapshot).tasks).toHaveLength(1);
+        expect(yield* Effect.flip(coach.breakDown("gone"))).toMatchObject({
+          error: { code: "not_found" },
+        });
+      }),
+      { decider: vague.decider },
     ),
   );
 });
