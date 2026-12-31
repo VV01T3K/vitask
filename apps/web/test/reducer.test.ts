@@ -236,7 +236,7 @@ describe("events", () => {
   });
 
   it("task.timed counts until the task has another text", () => {
-    const timing = { taskId: "t1", urgency: "now", dueOn: null } as const;
+    const timing = { taskId: "t1", urgency: "now", dueOn: null, stuck: false } as const;
     const timed = run(ready(), event({ type: "task.timed", timing }));
     expect(timed.server?.timings).toEqual([timing]);
     const after = (change: Parameters<typeof task>[0]) =>
@@ -379,7 +379,7 @@ describe("the list of open tasks", () => {
           ["leak", "now", null],
           ["milk", "soon", "2027-01-05"],
         ] as const
-      ).map(([taskId, urgency, dueOn]) => [taskId, { taskId, urgency, dueOn }]),
+      ).map(([taskId, urgency, dueOn]) => [taskId, { taskId, urgency, dueOn, stuck: false }]),
     );
     const parts = byUrgency(open, timings, "2027-01-05").map(({ urgency, trees }) => [
       urgency,

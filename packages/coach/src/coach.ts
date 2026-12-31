@@ -49,8 +49,17 @@ import {
 import { isWorthChecking, riskOf, riskQuestion } from "./risk.ts";
 import { sizeQuestion, suggestedMinutes } from "./size.ts";
 import { readSplit, SPLIT_SYSTEM, splitLines, splitPrompt } from "./split.ts";
+import { readSteps, STEPS_SYSTEM, stepsPrompt } from "./steps.ts";
 import { Store } from "./store.ts";
-import { DAY_MS, dayOfAnswer, dayQuestion, isDated, NO_DAY, urgencyQuestion } from "./timing.ts";
+import {
+  DAY_MS,
+  dayOfAnswer,
+  dayQuestion,
+  isDated,
+  isStuck,
+  NO_DAY,
+  urgencyQuestion,
+} from "./timing.ts";
 import { Writer } from "./writer.ts";
 
 /** Room for the longest list that notes can hold. */
@@ -256,13 +265,13 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         });
       const first = yield* ask(urgencyQuestion(task));
       if (typeof first === "string") return undefined;
-      const urgency = first.answers.urgency.value;
-      if (!isDated(first.answers)) return { urgency, ...NO_DAY };
+      const guess = { urgency: first.answers.urgency.value, stuck: isStuck(first.answers) };
+      if (!isDated(first.answers)) return { ...guess, ...NO_DAY };
       const days = { today: dayOf(now, zone), written: dayOf(writtenAt, zone) };
       const second = yield* ask(dayQuestion(task, days));
       return typeof second === "string"
         ? undefined
-        : { urgency, ...dayOfAnswer(second.answers, now) };
+        : { ...guess, ...dayOfAnswer(second.answers, now) };
     });
 
     /** Suggests what to start a session with, if one task stands out. Like a size, it is only an offer. */
@@ -331,8 +340,11 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         jobs.push({ key: `size:${taskId}`, run: sizeTask(taskId) });
       for (const claim of yield* store.dueTimings(now))
         jobs.push({ key: `timing:${claim.taskId}:${claim.writtenAt}`, run: timeTask(claim) });
-      for (const { id, text } of yield* store.unsplitDumps)
-        jobs.push({ key: `split:${id}`, run: splitDump(id, text) });
+      for (const { id, taskId, text } of yield* store.unsplitDumps)
+        jobs.push({
+          key: `split:${id}`,
+          run: addFrom(id, taskId === null ? tasksFrom(id, text) : stepsFor(taskId)),
+        });
       for (const change of yield* store.uncheckedChanges)
         jobs.push({ key: `risk:${change.id}`, run: checkChange(change) });
       const undecided = yield* store.undecidedNext;
@@ -658,12 +670,10 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       return added.created;
     });
 
-    /** Turns loose notes into tasks. Without a model every line becomes one, so nothing the user wrote is lost. */
-    const splitDump: (id: string, text: string) => Effect.Effect<void> = Effect.fn(
-      "Coach.splitDump",
-    )(
-      function* (id, text) {
-        const answer = yield* writer.ask(
+    /** The tasks in loose notes. Without a model every line is one, so nothing the user wrote is lost. */
+    const tasksFrom = (id: string, text: string) =>
+      writer
+        .ask(
           {
             trigger: "split",
             runId: `split:${id}`,
@@ -673,11 +683,43 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
           },
           // One that was cut off misses tasks.
           ({ text: list, cutOff }) => (cutOff ? undefined : readSplit(list)),
-        );
+        )
+        .pipe(Effect.map((tasks) => tasks ?? splitLines(text)));
+
+    const isUnplanned = (tasks: readonly Task[], id: string) =>
+      tasks.some((task) => task.id === id && task.parentId === null && task.status === "open") &&
+      tasks.every((task) => task.parentId !== id);
+
+    /** The first steps of a task that has none; none without a model. */
+    const stepsFor = Effect.fnUntraced(function* (taskId: string) {
+      const task = yield* store.task(taskId);
+      if (!task || !isUnplanned(yield* store.tasks, taskId)) return [];
+      const steps = yield* writer.ask(
+        {
+          trigger: "steps",
+          runId: `steps:${taskId}`,
+          system: STEPS_SYSTEM,
+          prompt: stepsPrompt(task),
+        },
+        ({ text }) => readSteps(text),
+      );
+      return (steps ?? []).map((step) => ({ ...step, parentId: taskId }));
+    });
+
+    /** Adds what the coach found, for `splitNotes` and `breakDown`. */
+    const addFrom: (id: string, find: Effect.Effect<NewTask[]>) => Effect.Effect<void> = Effect.fn(
+      "Coach.addFrom",
+    )(
+      function* (id, find) {
+        const found = yield* find;
         const added = yield* transaction(
           Effect.gen(function* () {
-            const tasks = answer ?? splitLines(text);
-            const result = tasks.length > 0 ? yield* addTasks(tasks) : undefined;
+            const tasks = yield* store.tasks;
+            // While the model was writing, the user may have finished the task or added steps.
+            const wanted = found.filter(
+              ({ parentId }) => !parentId || isUnplanned(tasks, parentId),
+            );
+            const result = wanted.length > 0 ? yield* addTasks(wanted) : undefined;
             yield* store.writeDump(id, result?.created.length ?? 0);
             return result;
           }),
@@ -701,9 +743,29 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
               "limit_reached",
               `There are too many tasks in this workspace to add notes. Delete some first.`,
             );
-          yield* store.claimDump(id, text, now);
+          yield* store.claimDump({ id, taskId: null, text, createdAt: now });
         }),
       );
+      return yield* waitForDump(id);
+    });
+
+    /** Has the coach find the first steps of a task and waits for it; returns how many it added. */
+    const breakDown = Effect.fn("Coach.breakDown")(function* (taskId: string) {
+      const createdAt = yield* Clock.currentTimeMillis;
+      const id = yield* transaction(
+        Effect.gen(function* () {
+          if (!(yield* store.task(taskId))) return yield* noTask(taskId);
+          const asked = (yield* store.unsplitDumps).find((dump) => dump.taskId === taskId);
+          if (asked) return asked.id;
+          const dump = { id: newId("dump"), taskId, text: "", createdAt };
+          yield* store.claimDump(dump);
+          return dump.id;
+        }),
+      );
+      return yield* waitForDump(id);
+    });
+
+    const waitForDump = Effect.fnUntraced(function* (id: string) {
       yield* kick;
       const job = FiberMap.getUnsafe(running, `split:${id}`);
       if (job._tag === "Some") yield* Fiber.join(job.value);
@@ -1052,6 +1114,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       createTask,
       createTasks,
       splitNotes,
+      breakDown,
       updateTask,
       deleteTask,
       createTimer,

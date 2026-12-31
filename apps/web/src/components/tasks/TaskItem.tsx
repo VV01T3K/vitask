@@ -1,8 +1,10 @@
 import type { Hype, Task, TaskTiming } from "@vitask/protocol";
-import { ListPlus, NotebookText, RotateCcw, Sparkles, X } from "lucide-react";
+import { ListPlus, Loader2, NotebookText, RotateCcw, Sparkles, X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
+import { toast } from "sonner";
 
 import { useParticleBurst } from "../../hooks/useParticleBurst.ts";
+import { describeError } from "../../lib/errors.ts";
 import { fmtMinutes, relTime } from "../../lib/format.ts";
 import { useActions } from "../../state/client.tsx";
 import { cx } from "../ui.tsx";
@@ -62,6 +64,7 @@ export function TaskItem({
           <span className="text-vitask-text-primary min-w-0 flex-1 py-1 text-sm break-words">
             {task.title}
           </span>
+          {timing?.stuck && steps.length === 0 ? <BreakDown task={task} /> : null}
           <div className="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:justify-end max-sm:gap-1.5">
             {notes.button}
             {steps.length > 0 ? (
@@ -137,6 +140,37 @@ export function TaskItem({
         </ul>
       ) : null}
     </li>
+  );
+}
+
+/** Offered for a task that is too big or vague to just start. */
+function BreakDown({ task: { id, title } }: { task: Task }) {
+  const actions = useActions();
+  const [working, setWorking] = useState(false);
+
+  async function breakDown() {
+    setWorking(true);
+    const error = await actions.breakDown(id);
+    setWorking(false);
+    if (error) toast.error(describeError(error));
+  }
+
+  return (
+    <button
+      aria-label={`Suggest first steps for ${title}`}
+      className="border-vitask-teal/40 text-vitask-teal hover:border-vitask-teal hover:bg-vitask-teal/10 inline-flex h-6 shrink-0 items-center gap-1 rounded border border-dashed px-1.5 text-[11px] transition"
+      disabled={working}
+      onClick={() => void breakDown()}
+      title="The coach suggests a few small steps to begin with"
+      type="button"
+    >
+      {working ? (
+        <Loader2 aria-hidden="true" className="animate-spin" size={10} />
+      ) : (
+        <Sparkles aria-hidden="true" size={10} strokeWidth={2.25} />
+      )}
+      first steps
+    </button>
   );
 }
 
