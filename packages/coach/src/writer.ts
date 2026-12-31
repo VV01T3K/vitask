@@ -5,14 +5,17 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { Settings } from "./config.ts";
-import { Events } from "./host.ts";
+import { Events, SharedBudget } from "./host.ts";
 import { newId } from "./ids.ts";
-import { Model, ModelError } from "./model.ts";
+import { Model } from "./model.ts";
 import { Store } from "./store.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_TOKENS = 600;
 const MAX_ERROR_LENGTH = 500;
+
+/** The most tokens a request can cost: usually about four characters make a token, in the worst case one does. */
+const mostTokens = (system: string, prompt: string) => system.length + prompt.length + MAX_TOKENS;
 
 /** Models sometimes wrap a one-liner in quotes despite being told not to. */
 function unquote(text: string): string {
@@ -44,6 +47,9 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
     const events = yield* Events;
     const model = yield* Model;
     const settings = yield* Settings;
+    const shared = yield* SharedBudget;
+    /** What the requests under way may cost: they are only in the log once they are answered. */
+    let underWay = 0;
 
     const budget = Effect.gen(function* (): Effect.fn.Return<BudgetStatus> {
       const now = yield* Clock.currentTimeMillis;
@@ -83,31 +89,48 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
       assignment: Assignment,
     ): Effect.fn.Return<Written> {
       const fallback: Written = { text: assignment.fallback, source: "fallback" };
+      const most = mostTokens(assignment.system, assignment.prompt);
       const { tokensUsedToday, dailyTokenLimit } = yield* budget;
-      if (tokensUsedToday >= dailyTokenLimit) {
+      if (tokensUsedToday + underWay + most > dailyTokenLimit) {
         yield* log(assignment, { outcome: "budget_exhausted", costUsd: 0 });
         return fallback;
       }
-      const startedAt = yield* Clock.currentTimeMillis;
-      const { system, prompt } = assignment;
-      const result = yield* model.ask({ system, prompt, maxTokens: MAX_TOKENS }).pipe(
-        Effect.timeoutOrElse({
-          duration: settings.modelTimeoutMs,
-          orElse: () =>
-            Effect.fail(new ModelError({ message: `No answer in ${settings.modelTimeoutMs} ms` })),
-        }),
-        Effect.result,
+      underWay += most;
+      return yield* ask(assignment, most).pipe(
+        Effect.map((text) => (text === "" ? fallback : { text, source: "ai" as const })),
+        Effect.ensuring(Effect.sync(() => void (underWay -= most))),
       );
+    });
+
+    /** Asks the model, within the budget that all workspaces share. Without an answer the text is empty. */
+    const ask = Effect.fnUntraced(function* (assignment: Assignment, most: number) {
+      if (!(yield* shared.reserve(most))) {
+        const error = "The app's AI budget for today is spent.";
+        yield* log(assignment, { outcome: "budget_exhausted", costUsd: 0, error });
+        return "";
+      }
+      const { system, prompt } = assignment;
+      const startedAt = yield* Clock.currentTimeMillis;
+      const result = yield* model
+        .ask({ system, prompt, maxTokens: MAX_TOKENS })
+        .pipe(Effect.timeoutOption(settings.modelTimeoutMs), Effect.result);
       const latencyMs = (yield* Clock.currentTimeMillis) - startedAt;
       if (result._tag === "Failure") {
+        yield* shared.giveBack(most);
         const error = result.failure.message.slice(0, MAX_ERROR_LENGTH);
         yield* log(assignment, { outcome: "error", latencyMs, error });
-        return fallback;
+        return "";
       }
-      const { text, cutOff, ...usage } = result.success;
+      if (result.success._tag === "None") {
+        // The provider may still have done the work, so nothing is given back.
+        const error = `No answer in ${settings.modelTimeoutMs} ms`;
+        yield* log(assignment, { outcome: "error", latencyMs, error });
+        return "";
+      }
+      const { text, cutOff, ...usage } = result.success.value;
+      yield* shared.giveBack(most - usage.inputTokens - usage.outputTokens);
       yield* log(assignment, { ...usage, latencyMs, outcome: cutOff ? "length" : "ok" });
-      const clean = undash(unquote(text.trim()));
-      return clean === "" ? fallback : { text: clean, source: "ai" };
+      return undash(unquote(text.trim()));
     });
 
     return { budget, write };

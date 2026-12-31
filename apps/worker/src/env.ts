@@ -6,6 +6,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import type { AuthSettings } from "./auth.ts";
+import { sharedBudget } from "./usage.ts";
 import type { WorkspaceObject } from "./workspace-object.ts";
 
 /** What the host binds: alchemy.run.ts on Cloudflare and in development, deploy/wrangler.jsonc in the container. */
@@ -24,6 +25,7 @@ export interface Env {
   readonly GROQ_BASE_URL?: string;
   readonly COACH_MODEL?: string;
   readonly DAILY_TOKEN_BUDGET?: string;
+  readonly SHARED_DAILY_TOKEN_BUDGET?: string;
   readonly MAX_SESSION_MINUTES?: string;
   readonly MIN_TIMER_INTERVAL_SECONDS?: string;
   /** Comma-separated extra origins allowed to call the API, for a UI dev server on another port. */
@@ -82,6 +84,7 @@ const Coaching = Config.all({
     ),
     modelTimeoutMs: Config.succeed(DEFAULT_SETTINGS.modelTimeoutMs),
   }),
+  sharedDailyTokens: count("SHARED_DAILY_TOKEN_BUDGET", 200_000),
   model: Config.all({
     model: Config.schema(Schema.Literals(GROQ_MODELS), "COACH_MODEL").pipe(
       Config.withDefault("openai/gpt-oss-120b" as const),
@@ -93,4 +96,10 @@ const Coaching = Config.all({
 
 /** The coach's limits and its model, as this deployment sets them. */
 export const coaching = (env: Env) =>
-  read(env, Coaching).pipe(Effect.map(({ settings, model }) => ({ settings, model: groq(model) })));
+  read(env, Coaching).pipe(
+    Effect.map(({ settings, sharedDailyTokens, model }) => ({
+      settings,
+      shared: sharedBudget(env.DB, sharedDailyTokens),
+      model: groq(model),
+    })),
+  );

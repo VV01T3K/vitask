@@ -97,9 +97,61 @@ describe("the model", () => {
         yield* TestClock.adjust("1 day");
         expect((yield* finish("Fresh start"))?.source).toBe("ai");
       }),
-      { settings: { dailyTokenBudget: 10 } },
+      { settings: { dailyTokenBudget: 1_300 } },
     ),
   );
+
+  it(
+    "counts the requests under way against the budget, not only the answered ones",
+    withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        for (const title of ["A", "B", "C", "D", "E"]) {
+          const task = yield* coach.createTask({ title });
+          yield* coach.updateTask(task.id, { status: "done" });
+        }
+        yield* TestClock.adjust("5 seconds");
+        expect(probe.questions).toHaveLength(2);
+        const { hypes } = yield* coach.snapshot;
+        expect(hypes.filter((hype) => hype.source === "fallback")).toHaveLength(3);
+      }),
+      { modelSeconds: 2, settings: { dailyTokenBudget: 3_200 } },
+    ),
+  );
+
+  it("keeps to the budget shared by all workspaces, and gives back what a request did not use", () => {
+    let left = 3_200;
+    return withCoach(
+      Effect.fnUntraced(function* (probe) {
+        const coach = yield* Coach;
+        const finish = Effect.fnUntraced(function* (title: string) {
+          const task = yield* coach.createTask({ title });
+          yield* coach.updateTask(task.id, { status: "done" });
+          yield* TestClock.adjust("1 second");
+          return (yield* coach.turns(1))[0]!;
+        });
+        const first = yield* finish("First");
+        expect(left).toBe(3_200 - first.inputTokens - first.outputTokens);
+        const before = left;
+        probe.answers.push(new ModelError({ message: "refused" }));
+        yield* finish("Refused");
+        expect(left).toBe(before);
+        left = 100; // other workspaces spent it
+        expect(yield* finish("Late")).toMatchObject({
+          outcome: "budget_exhausted",
+          error: "The app's AI budget for today is spent.",
+        });
+        expect(probe.questions).toHaveLength(2);
+        expect((yield* coach.snapshot).hypes.at(-1)?.source).toBe("fallback");
+      }),
+      {
+        shared: {
+          reserve: (tokens) => Effect.sync(() => left >= tokens && ((left -= tokens), true)),
+          giveBack: (tokens) => Effect.sync(() => void (left += tokens)),
+        },
+      },
+    )();
+  });
 
   it(
     "falls back on an error, and hides the deployer's account from visitors",

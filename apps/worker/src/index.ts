@@ -10,6 +10,7 @@ import { apiError, originAllowed, withSecurityHeaders } from "./http.ts";
 import { resolveIdentity } from "./identity.ts";
 import { handleMcp } from "./mcp.ts";
 import { admit } from "./sockets.ts";
+import { mayOpenWorkspace } from "./usage.ts";
 
 export { WorkspaceObject } from "./workspace-object.ts";
 
@@ -96,6 +97,15 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
   );
   if (!identity)
     return apiError("unauthorized", "Load /api/snapshot first to get a workspace cookie");
+
+  if (
+    identity.setCookie &&
+    !(yield* Effect.promise(() => mayOpenWorkspace(request, env.DB, Date.now())))
+  )
+    return apiError(
+      "rate_limited",
+      "Many new workspaces were opened from your network. Try again in an hour, or sign in.",
+    );
 
   const workspace = env.WORKSPACE.getByName(identity.workspaceId);
   const response = yield* Effect.promise(() =>

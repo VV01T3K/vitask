@@ -11,6 +11,7 @@ export const ErrorCode = Schema.Literals([
   "no_active_session",
   "limit_reached",
   "conflict",
+  "rate_limited",
   "internal",
 ]);
 export type ErrorCode = typeof ErrorCode.Type;

@@ -17,6 +17,7 @@ import {
   type Question,
   scripted,
   Settings,
+  SharedBudget,
   Store,
 } from "../src/index.ts";
 
@@ -46,6 +47,7 @@ export const START = Date.UTC(2026, 0, 5, 9);
 
 type Options = {
   readonly settings?: Partial<CoachSettings>;
+  readonly shared?: typeof SharedBudget.Service;
   /** Seconds the model takes to answer. */
   readonly modelSeconds?: number;
   /** A database file, to open the same workspace again. */
@@ -73,6 +75,7 @@ export function layerTest(probe: Probe, options: Options = {}) {
       }),
     ),
     Layer.provide(Layer.succeed(Settings, { ...DEFAULT_SETTINGS, ...options.settings })),
+    Layer.provide(options.shared ? Layer.succeed(SharedBudget, options.shared) : Layer.empty),
   );
 }
 

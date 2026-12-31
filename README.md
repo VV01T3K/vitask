@@ -75,10 +75,12 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 
 - **Turn log.** Every model request (nudge, hype, wrap-up) writes a row: trigger, model, input/output and
   cached tokens, cost, latency, outcome. The Activity drawer shows it live; `GET /api/turns` returns it.
-- **Budgets.** Each workspace has a daily token budget (`DAILY_TOKEN_BUDGET`, default 200,000, resets at midnight
-  UTC). Past it, nudges, hype and wrap-ups use canned text instead of the model.
-- **Rate limits.** Auth endpoints use Better Auth's rate limiter stored in D1 (100 requests a minute, 20 for passkey
-  routes).
+- **Budgets.** Each workspace has a daily token budget (`DAILY_TOKEN_BUDGET`, default 40,000) and all of them share one
+  (`SHARED_DAILY_TOKEN_BUDGET`, default 200,000), so visitors cannot run up the model's bill. A request reserves the most
+  it may cost before it is sent. Budgets reset at midnight UTC.
+- **Rate limits.** An address can open 20 new workspaces and 20 accounts an hour; a workspace takes 300 requests a minute
+  and 30 live connections. Other auth endpoints use Better Auth's rate limiter in D1 (100 requests a minute, 20 for
+  passkey routes).
 - **Session length.** Sessions end by themselves after 4 hours (`MAX_SESSION_MINUTES`), so timers never run
   unattended.
 

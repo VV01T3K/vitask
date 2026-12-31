@@ -8,6 +8,7 @@ const STATUS: Record<ErrorCode, number> = {
   no_active_session: 409,
   limit_reached: 409,
   conflict: 409,
+  rate_limited: 429,
   internal: 500,
 };
 

@@ -12,7 +12,7 @@ export type CoachSettings = {
 };
 
 export const DEFAULT_SETTINGS: CoachSettings = {
-  dailyTokenBudget: 200_000,
+  dailyTokenBudget: 40_000,
   maxSessionMs: 4 * 60 * 60_000,
   minTimerIntervalSeconds: 60,
   modelTimeoutMs: 20_000,
