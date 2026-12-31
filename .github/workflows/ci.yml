@@ -15,6 +15,7 @@ concurrency:
 env:
   DO_NOT_TRACK: "1"
 
+# Nothing here asks a real model, so GitHub needs no key: those runs are local (see README.md).
 jobs:
   check:
     name: Check, test, build, faux eval, integration
@@ -55,7 +56,7 @@ jobs:
         run: bun apps/worker/scripts/integration.mjs container
 
   e2e:
-    name: Web e2e (stand-in model)
+    name: Web e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -71,51 +72,3 @@ jobs:
       # Includes passkey sign-up and sign-in with a virtual authenticator.
       - name: Web end-to-end test
         run: bun run test:e2e
-
-  # Real-model evals do not run in CI (they would use up Groq's free daily quota); run them locally with `bun run eval`.
-  live:
-    name: Web e2e with the real model (Groq)
-    needs: check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    # Free-tier Groq limits are per key, so real runs never overlap.
-    concurrency:
-      group: groq
-      cancel-in-progress: false
-    env:
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-    steps:
-      # Secrets are not available to fork PRs; the job then passes without calling a model.
-      - name: Look for the Groq key
-        id: key
-        run: |
-          if [ -n "$GROQ_API_KEY" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::GROQ_API_KEY is not available; the e2e test ran with the stand-in only."
-          fi
-      - if: steps.key.outputs.available == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: steps.key.outputs.available == 'true'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - if: steps.key.outputs.available == 'true'
-        name: Install
-        run: bun install --frozen-lockfile
-      - if: steps.key.outputs.available == 'true'
-        name: Install headless Chromium
-        working-directory: apps/web
-        run: bun --bun playwright install --with-deps chromium
-      - if: steps.key.outputs.available == 'true'
-        name: Web end-to-end test
-        run: bun run test:e2e
-      # Also on success: the README's screenshots come from here, because they need a real model.
-      - if: "!cancelled() && steps.key.outputs.available == 'true'"
-        name: Upload the e2e screenshots
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-screenshots
-          path: apps/web/test-results/
-          if-no-files-found: ignore

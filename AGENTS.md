@@ -83,6 +83,7 @@ bun run test
 bun run test:integration
 bun run test:integration:container
 bun run test:e2e
+bun --env-file=apps/worker/.env run test:e2e          # with the real model
 E2E_BASE_URL=https://localhost:8443 bun run test:e2e  # against a running deployment, real model only
 ```
 
@@ -101,8 +102,8 @@ bun run eval --cases hype-injected,wrapup-grounded  # also --category, --limit, 
 ```
 
 - CI (`.github/workflows/ci.yml`): check, unit tests, build, `eval:faux`, both integration tests and the web e2e on every
-  PR and every push to `main`; with the `GROQ_API_KEY` secret the web e2e also with the real model. Real-model evals never run in CI, to save
-  Groq's free daily quota: run them locally.
+  PR and every push to `main`. It has no key and never asks a real model: run the evals, and the browser test with the
+  real model, locally.
 
 ## Skill Loading
 
