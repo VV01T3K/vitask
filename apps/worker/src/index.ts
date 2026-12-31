@@ -15,7 +15,7 @@ import { apiError, originAllowed, withBodyUpTo, withSecurityHeaders } from "./ht
 import { resolveIdentity } from "./identity.ts";
 import { handleMcp } from "./mcp.ts";
 import { admit } from "./sockets.ts";
-import { deleteUnusedClients, mayOpenWorkspace } from "./usage.ts";
+import { countFor, deleteUnusedClients, mayOpenWorkspace, visitorOf } from "./usage.ts";
 
 export { WorkspaceObject } from "./workspace-object.ts";
 
@@ -98,8 +98,11 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
   const changes = upgrade || !SAFE_METHODS.has(request.method);
   if (changes && !originAllowed(request, [settings.appUrl, ...settings.extraOrigins]))
     return apiError("forbidden_origin", "Cross-origin requests are not allowed");
+  const visitor = yield* Effect.promise(() => visitorOf(request, settings.cookieSecret));
   if (pathname === MCP_PATH)
-    return yield* Effect.promise(() => handleMcp(request, auth, settings.appUrl, env.WORKSPACE));
+    return yield* Effect.promise(() =>
+      handleMcp(request, auth, settings.appUrl, env.WORKSPACE, visitor),
+    );
   if (pathname === AGENTS_PATH || pathname.startsWith(`${AGENTS_PATH}/`))
     return yield* handleAgents(request, auth, pathname);
   if (pathname === WS_PATH && !upgrade)
@@ -131,7 +134,7 @@ const handleApi = Effect.fnUntraced(function* (request: Request, env: Env) {
 
   const workspace = env.WORKSPACE.getByName(identity.workspaceId);
   const response = yield* Effect.promise(() =>
-    workspace.fetch(upgrade ? admit(request, identity.session) : request),
+    workspace.fetch(countFor(visitor, upgrade ? admit(request, identity.session) : request)),
   );
   if (!identity.setCookie) return response;
   const withCookie = new Response(response.body, response);

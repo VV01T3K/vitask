@@ -52,11 +52,10 @@ async function key(secret: string): Promise<CryptoKey> {
   );
 }
 
-async function sign(secret: string, workspaceId: string): Promise<string> {
-  return base64url(
-    await crypto.subtle.sign("HMAC", await key(secret), encoder.encode(`workspace:${workspaceId}`)),
-  );
-}
+export const hmac = async (secret: string, text: string): Promise<string> =>
+  base64url(await crypto.subtle.sign("HMAC", await key(secret), encoder.encode(text)));
+
+const sign = (secret: string, workspaceId: string) => hmac(secret, `workspace:${workspaceId}`);
 
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;

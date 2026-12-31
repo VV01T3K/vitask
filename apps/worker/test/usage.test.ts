@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
 import { MIGRATIONS } from "../src/d1-migrations.ts";
-import { mayOpenWorkspace, sharedBudget } from "../src/usage.ts";
+import { countedFor, countFor, mayOpenWorkspace, sharedBudget, visitorOf } from "../src/usage.ts";
 
 /** The part of D1 that usage.ts needs, on SQLite in memory. */
 function database() {
@@ -32,27 +32,65 @@ const HOUR = 60 * 60_000;
 const NOON = Date.UTC(2026, 0, 5, 12);
 
 describe("the AI budget of all workspaces together", () => {
+  const open = (d1: D1Database, total: number, perAddress = total, visitor?: string) =>
+    sharedBudget(d1, { total, perAddress }, () => visitor);
+  const took = (budget: ReturnType<typeof open>, tokens: number, time = NOON) =>
+    at(time)(budget.reserve(tokens)).then((reserved) => reserved !== null);
+
   it("never goes over the limit, and has room again for what is given back", async () => {
-    const { d1 } = database();
-    const budget = sharedBudget(d1, 1_000);
+    const budget = open(database().d1, 1_000);
     const reserved = await at(NOON)(
       Effect.forEach([1, 2, 3, 4, 5], () => budget.reserve(300), { concurrency: "unbounded" }),
     );
-    expect(reserved).toEqual([true, true, true, false, false]);
-    expect(await at(NOON)(budget.reserve(100))).toBe(true);
-    await at(NOON)(budget.giveBack(250));
-    expect(await at(NOON)(budget.reserve(251))).toBe(false);
-    expect(await at(NOON)(budget.reserve(250))).toBe(true);
+    expect(reserved.map((one) => one !== null)).toEqual([true, true, true, false, false]);
+    expect(await took(budget, 100)).toBe(true);
+    await at(NOON)(reserved[0]!.giveBack(250));
+    expect(await took(budget, 251)).toBe(false);
+    expect(await took(budget, 250)).toBe(true);
   });
 
   it("refuses a request that is larger than the whole budget", async () => {
-    expect(await at(NOON)(sharedBudget(database().d1, 100).reserve(101))).toBe(false);
+    expect(await took(open(database().d1, 100), 101)).toBe(false);
   });
 
   it("starts over at midnight UTC", async () => {
-    const budget = sharedBudget(database().d1, 100);
-    expect(await at(NOON + 12 * HOUR - 1)(budget.reserve(100))).toBe(true);
-    expect(await at(NOON + 12 * HOUR)(budget.reserve(100))).toBe(true);
+    const budget = open(database().d1, 100);
+    expect(await took(budget, 100, NOON + 12 * HOUR - 1)).toBe(true);
+    expect(await took(budget, 100, NOON + 12 * HOUR)).toBe(true);
+  });
+
+  it("gives one address only its share, in all its workspaces together", async () => {
+    const { d1, rows } = database();
+    const bot = [open(d1, 1_000, 300, "bot"), open(d1, 1_000, 300, "bot")] as const;
+    const first = await at(NOON)(bot[0].reserve(300));
+    expect(await took(bot[1], 1)).toBe(false);
+    // What it was refused is not missing for the others.
+    expect(rows()).toMatchObject([{ amount: 300 }, { amount: 300 }]);
+    expect(await took(open(d1, 1_000, 300, "someone"), 300)).toBe(true);
+    await at(NOON)(first!.giveBack(200));
+    expect(await took(bot[1], 200)).toBe(true);
+  });
+
+  it("does not charge an address for what the whole budget refused", async () => {
+    const { d1 } = database();
+    expect(await took(open(d1, 1_000), 900)).toBe(true);
+    expect(await took(open(d1, 1_000, 300, "late"), 300)).toBe(false);
+    expect(await took(open(d1, 2_000, 300, "late"), 300)).toBe(true);
+  });
+});
+
+describe("who a request counts for", () => {
+  const from = (headers: Record<string, string>) => new Request("https://app.test/", { headers });
+
+  it("is the address, not in plain sight, and nothing the client says", async () => {
+    const visitor = await visitorOf(from({ "CF-Connecting-IP": "203.0.113.7" }), "secret");
+    expect(visitor).not.toContain("203");
+    expect(await visitorOf(from({ "CF-Connecting-IP": "203.0.113.8" }), "secret")).not.toBe(
+      visitor,
+    );
+    const forged = from({ "X-Vitask-Visitor": "someone else" });
+    expect(countedFor(countFor(visitor, forged))).toBe(visitor);
+    expect(countedFor(countFor(undefined, forged))).toBeUndefined();
   });
 });
 

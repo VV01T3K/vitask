@@ -4,11 +4,38 @@ import type { SharedBudget } from "@vitask/coach";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { hmac } from "./identity.ts";
+
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 const AI_TOKENS = "ai-tokens";
 /** Enough for an office or a class behind one address, and too few to be worth a script. */
 const NEW_WORKSPACES_PER_HOUR = 20;
+
+/** The visitor's address, as Cloudflare or Caddy gives it. One IPv6 customer has a whole /64, which counts as one. */
+function addressOf(request: Request): string | undefined {
+  const address = request.headers.get("CF-Connecting-IP");
+  return address ? normalizeIP(address, { ipv6Subnet: 64 }) : undefined;
+}
+
+/** Stands for the visitor's address. Workspaces keep it, and an address itself is personal data. */
+export async function visitorOf(request: Request, secret: string): Promise<string | undefined> {
+  const address = addressOf(request);
+  return address === undefined ? undefined : hmac(secret, `address:${address}`);
+}
+
+const VISITOR = "X-Vitask-Visitor";
+
+/** The request for the workspace object, saying whom its AI use counts for. Replaces what the client sent. */
+export function countFor(visitor: string | undefined, request: Request): Request {
+  const headers = new Headers(request.headers);
+  if (visitor === undefined) headers.delete(VISITOR);
+  else headers.set(VISITOR, visitor);
+  return new Request(request, { headers });
+}
+
+/** Reads what `countFor` wrote. */
+export const countedFor = (request: Request) => request.headers.get(VISITOR) ?? undefined;
 
 type Count = { readonly key: string; readonly period: number };
 
@@ -30,24 +57,43 @@ async function take(
   return taken !== null;
 }
 
-/** The AI budget of a UTC day for every workspace together. */
-export function sharedBudget(db: D1Database, dailyTokens: number): typeof SharedBudget.Service {
-  const today = Effect.map(Clock.currentTimeMillis, (now) => now - (now % DAY_MS));
+const giveBack = (db: D1Database, { key, period }: Count, amount: number) =>
+  db
+    .prepare("UPDATE usage SET amount = max(0, amount - ?3) WHERE key = ?1 AND period = ?2")
+    .bind(key, period, amount)
+    .run();
+
+/**
+ * The AI budget of a UTC day for every workspace together, and the share of it that one address may use: opening more
+ * workspaces gives nobody more. `address` tells who a workspace's requests count for; without one, only the total counts.
+ */
+export function sharedBudget(
+  db: D1Database,
+  limits: { readonly total: number; readonly perAddress: number },
+  address: () => string | undefined,
+): typeof SharedBudget.Service {
   return {
-    reserve: (tokens) =>
-      Effect.flatMap(today, (period) =>
-        Effect.promise(() => take(db, { key: AI_TOKENS, period }, tokens, dailyTokens)),
-      ),
-    // After midnight this finds the new day's row, or none, and the old day no longer matters.
-    giveBack: (tokens) =>
-      Effect.flatMap(today, (period) =>
-        Effect.promise(() =>
-          db
-            .prepare("UPDATE usage SET amount = max(0, amount - ?3) WHERE key = ?1 AND period = ?2")
-            .bind(AI_TOKENS, period, tokens)
-            .run(),
-        ),
-      ),
+    reserve: Effect.fnUntraced(function* (tokens) {
+      const now = yield* Clock.currentTimeMillis;
+      const period = now - (now % DAY_MS);
+      const visitor = address();
+      const total = { key: AI_TOKENS, period };
+      const own = visitor === undefined ? undefined : { key: `${AI_TOKENS}:${visitor}`, period };
+      return yield* Effect.promise(async () => {
+        // The visitor's share first, so that one who has none left takes nothing from the others.
+        if (own && !(await take(db, own, tokens, limits.perAddress))) return null;
+        if (!(await take(db, total, tokens, limits.total))) {
+          if (own) await giveBack(db, own, tokens);
+          return null;
+        }
+        return {
+          giveBack: (unused: number) =>
+            Effect.promise(() =>
+              Promise.all([total, ...(own ? [own] : [])].map((c) => giveBack(db, c, unused))),
+            ),
+        };
+      });
+    }),
   };
 }
 
@@ -72,11 +118,10 @@ export async function mayOpenWorkspace(
   db: D1Database,
   now: number,
 ): Promise<boolean> {
-  const address = request.headers.get("CF-Connecting-IP");
-  if (!address) return true;
+  const address = addressOf(request);
+  if (address === undefined) return true;
   const period = now - (now % HOUR_MS);
-  // One IPv6 customer has a whole /64.
-  const key = `workspaces:${normalizeIP(address, { ipv6Subnet: 64 })}`;
+  const key = `workspaces:${address}`;
   const [allowed] = await Promise.all([
     take(db, { key, period }, 1, NEW_WORKSPACES_PER_HOUR),
     // Old counts are of no use, and addresses are personal data.

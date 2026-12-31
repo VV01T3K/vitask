@@ -96,8 +96,9 @@ export class Meter extends Context.Service<Meter>()("@vitask/coach/Meter", {
       request: Request<A>,
     ): Effect.fn.Return<A | "failed" | "no budget"> {
       const { most } = request;
-      if (!(yield* shared.reserve(most))) {
-        const error = "The app's AI budget for today is spent.";
+      const reserved = yield* shared.reserve(most);
+      if (!reserved) {
+        const error = "Today's AI budget of the app, or of your network, is spent.";
         yield* log(request, { outcome: "budget_exhausted", costUsd: 0, error });
         return "no budget";
       }
@@ -108,7 +109,7 @@ export class Meter extends Context.Service<Meter>()("@vitask/coach/Meter", {
       );
       const latencyMs = (yield* Clock.currentTimeMillis) - startedAt;
       if (result._tag === "Failure") {
-        yield* shared.giveBack(most);
+        yield* reserved.giveBack(most);
         const error = result.failure.message.slice(0, MAX_ERROR_LENGTH);
         yield* log(request, { outcome: "error", latencyMs, error });
         return "failed";
@@ -121,7 +122,7 @@ export class Meter extends Context.Service<Meter>()("@vitask/coach/Meter", {
       }
       const answer = result.success.value;
       const { inputTokens, outputTokens, cacheReadTokens, costUsd } = answer;
-      yield* shared.giveBack(most - inputTokens - outputTokens);
+      yield* reserved.giveBack(most - inputTokens - outputTokens);
       yield* log(request, {
         inputTokens,
         outputTokens,

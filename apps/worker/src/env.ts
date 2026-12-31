@@ -2,12 +2,10 @@ import { compatible, DEFAULT_MODEL, DEFAULT_SETTINGS, groq, remoteDecider } from
 import { STRICT } from "@vitask/protocol";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
-import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import type { AuthSettings } from "./auth.ts";
-import { sharedBudget } from "./usage.ts";
 import type { WorkspaceObject } from "./workspace-object.ts";
 
 /** What the host binds: alchemy.run.ts on Cloudflare and in development, deploy/wrangler.jsonc in the container. */
@@ -31,6 +29,7 @@ export interface Env {
   readonly COACH_MODEL?: string;
   readonly DAILY_TOKEN_BUDGET?: string;
   readonly SHARED_DAILY_TOKEN_BUDGET?: string;
+  readonly ADDRESS_DAILY_TOKEN_BUDGET?: string;
   readonly MAX_SESSION_MINUTES?: string;
   readonly MIN_TIMER_INTERVAL_SECONDS?: string;
   readonly ANONYMOUS_WORKSPACE_DAYS?: string;
@@ -161,20 +160,15 @@ const Coaching = Config.all({
     ),
     modelTimeoutMs: Config.succeed(DEFAULT_SETTINGS.modelTimeoutMs),
   }),
-  sharedDailyTokens: count("SHARED_DAILY_TOKEN_BUDGET", 200_000),
+  sharedTokens: Config.all({
+    total: count("SHARED_DAILY_TOKEN_BUDGET", 200_000),
+    // More than one workspace may use, for an office or a family.
+    perAddress: count("ADDRESS_DAILY_TOKEN_BUDGET", 60_000),
+  }),
   models: Models,
   decider: Decider,
   lifetimeMs: Lifetime,
 });
 
 /** What a workspace needs to know: the coach's limits and models, and how long it lasts without an account. */
-export const workspaceSettings = (env: Env) =>
-  read(env, Coaching).pipe(
-    Effect.map(({ settings, sharedDailyTokens, models, decider, lifetimeMs }) => ({
-      settings,
-      shared: sharedBudget(env.DB, sharedDailyTokens),
-      models,
-      decider,
-      lifetimeMs,
-    })),
-  );
+export const workspaceSettings = (env: Env) => read(env, Coaching);
