@@ -80,6 +80,8 @@ function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
       };
     case "task.sized":
       return { ...server, sizes: [...unsized(server, event.size.taskId), event.size] };
+    case "task.suggested":
+      return { ...server, next: event.next };
     case "task.deleted":
       // Steps go with their task.
       return {

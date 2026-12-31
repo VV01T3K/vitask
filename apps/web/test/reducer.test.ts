@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
+import type { Snapshot } from "@vitask/protocol";
+
 import { initialState, reduce } from "../src/state/reducer.ts";
 import type { Action, State } from "../src/state/types.ts";
-import { viewTasks, viewTimers, waitingNudges } from "../src/state/view.ts";
+import { suggestedNext, viewTasks, viewTimers, waitingNudges } from "../src/state/view.ts";
 import { change, nudge, session, snapshot, task, timer, turn } from "./fixtures.ts";
 
 const run = (state: State, ...actions: Action[]) => actions.reduce(reduce, state);
@@ -196,6 +198,22 @@ describe("events", () => {
       ...hypes.slice(1).map((h) => h.taskId),
       "t1",
     ]);
+  });
+
+  it("task.suggested shows a task to start the running session with, until it is done", () => {
+    const next = { sessionId: "s1", taskId: "t1" };
+    const suggested = (server: Snapshot) =>
+      suggestedNext(
+        reduce(
+          { ...initialState, server },
+          { type: "message", message: { type: "task.suggested", next } },
+        ),
+      )?.id;
+    expect(suggested(snapshot({ session: session() }))).toBe("t1");
+    expect(suggested(snapshot({ session: session({ status: "ended" }) }))).toBeUndefined();
+    expect(suggested(snapshot({ session: session({ id: "s2" }) }))).toBeUndefined();
+    const done = [task({ status: "done", completedAt: 2_000 })];
+    expect(suggested(snapshot({ session: session(), tasks: done }))).toBeUndefined();
   });
 
   it("task.sized offers a guess until the task has an estimate or another title", () => {

@@ -1,6 +1,7 @@
 import {
   CareTimer,
   Hype,
+  NextTask,
   Nudge,
   Session,
   Task,
@@ -186,18 +187,44 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         sql`DELETE FROM sizes WHERE taskId = ${taskId}`.pipe(Effect.orDie, Effect.asVoid),
       sizes: rows(TaskSize, sql`SELECT taskId, minutes FROM sizes WHERE minutes IS NOT NULL`),
 
+      /** Records that a session gets a suggestion for its first task. Those of earlier sessions are of no use any more. */
+      claimNext: (sessionId: string, createdAt: number) =>
+        Effect.andThen(
+          Effect.orDie(sql`DELETE FROM next`),
+          insert("next", { sessionId, taskId: null, createdAt }),
+        ),
+      undecidedNext: first(
+        Schema.Struct({ sessionId: Schema.String }),
+        sql`SELECT sessionId FROM next WHERE taskId IS NULL`,
+      ),
+      writeNext: ({ sessionId, taskId }: NextTask) =>
+        first(
+          NextTask,
+          sql`UPDATE next SET ${set({ taskId })} WHERE sessionId = ${sessionId} RETURNING sessionId, taskId`,
+        ),
+      /** Drops the suggestion, or the plan to make one. */
+      deleteNext: (sessionId: string) =>
+        sql`DELETE FROM next WHERE sessionId = ${sessionId}`.pipe(Effect.orDie, Effect.asVoid),
+      next: (sessionId: string) =>
+        first(
+          NextTask,
+          sql`SELECT sessionId, taskId FROM next WHERE sessionId = ${sessionId} AND taskId IS NOT NULL`,
+        ),
+
       /**
-       * When the coach next has something to do, or null: an unwritten hype, a task to size, a session to wrap up or to stop, a timer to
+       * When the coach next has something to do, or null: an unwritten hype, a task to size or to suggest, a session to wrap up or to stop, a timer to
        * fire (those only have a time while a session is active).
        */
       nextDue: first(
         Schema.Struct({ at: Schema.NullOr(Schema.Finite) }),
-        sql`SELECT MIN(at) AS at FROM (
-          SELECT createdAt AS at FROM hypes WHERE message IS NULL
-          UNION ALL SELECT createdAt FROM sizes WHERE minutes IS NULL
-          UNION ALL SELECT endedAt FROM sessions WHERE status = 'wrapping_up'
-          UNION ALL SELECT maxEndsAt FROM sessions WHERE status = 'active'
-          UNION ALL SELECT nextFireAt FROM timers)`,
+        // Not a UNION: Durable Objects allow only five SELECTs in one.
+        sql`SELECT MIN(column1) AS at FROM (VALUES
+          ((SELECT MIN(createdAt) FROM hypes WHERE message IS NULL)),
+          ((SELECT MIN(createdAt) FROM sizes WHERE minutes IS NULL)),
+          ((SELECT MIN(createdAt) FROM next WHERE taskId IS NULL)),
+          ((SELECT MIN(endedAt) FROM sessions WHERE status = 'wrapping_up')),
+          ((SELECT MIN(maxEndsAt) FROM sessions WHERE status = 'active')),
+          ((SELECT MIN(nextFireAt) FROM timers)))`,
       ).pipe(Effect.map((row) => row?.at ?? null)),
 
       changes: (limit: number) =>

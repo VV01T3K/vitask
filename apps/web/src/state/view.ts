@@ -53,6 +53,13 @@ export function waitingNudges(state: ViewSource): ReadonlyMap<string, Nudge> {
   return waiting;
 }
 
+/** The task the coach suggests to start the running session with, until it is done. */
+export function suggestedNext(state: ViewSource): Task | undefined {
+  const { session, next } = state.server ?? {};
+  if (session?.status !== "active" || next?.sessionId !== session.id) return undefined;
+  return viewTasks(state).find((task) => task.id === next.taskId && task.status === "open");
+}
+
 /** The id of the task, timer or nudge that an action is about. */
 export function opTarget(op: Op): string {
   if (op.kind === "task.create") return op.task.id;

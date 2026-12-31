@@ -14,6 +14,7 @@ import {
   HexColor,
   Hype,
   Id,
+  NextTask,
   Nudge,
   Session,
   Task,
@@ -95,6 +96,8 @@ export const Snapshot = Schema.Struct({
   nudges: Schema.Array(Nudge),
   hypes: Schema.Array(Hype),
   sizes: Schema.Array(TaskSize),
+  /** For the current or most recent session, if a task stood out when it started. */
+  next: Schema.NullOr(NextTask),
   budget: BudgetStatus,
 });
 export type Snapshot = typeof Snapshot.Type;

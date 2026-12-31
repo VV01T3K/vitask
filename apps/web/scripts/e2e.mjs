@@ -194,6 +194,34 @@ try {
       if ((await estimate.inputValue()) !== "30") throw new Error(await estimate.inputValue());
     });
 
+  if (groq)
+    await step("the coach suggests what to start a session with", async () => {
+      const visitor = await browser.newContext({ viewport: { width: 375, height: 700 } });
+      const fresh = await visitor.newPage();
+      await fresh.goto(`${base}/dashboard`);
+      await until("the check to pass", async () => {
+        const answer = await fresh.request.get(`${base}/api/human`);
+        return answer.ok() && (await answer.json()).siteKey === null;
+      });
+      const input = fresh.getByRole("textbox", { name: "Add task" });
+      const urgent = "Send the signed contract to the lawyers before noon, they are waiting for it";
+      for (const title of ["Sort old photos", urgent]) {
+        const saved = fresh.waitForResponse(
+          (response) => response.request().postDataJSON()?.title === title,
+        );
+        await input.fill(title);
+        await input.press("Enter");
+        await saved;
+      }
+      await fresh.getByRole("button", { name: "Start session" }).click();
+      const suggestion = fresh.getByRole("status").filter({ hasText: `Start with${urgent}` });
+      await suggestion.waitFor({ timeout: 10_000 });
+      await fresh.screenshot({ path: join(shots, "next-task.png") });
+      await fresh.getByRole("button", { name: `Mark ${urgent} complete` }).click();
+      await suggestion.waitFor({ state: "detached" });
+      await visitor.close();
+    });
+
   await step("what could not be saved is not lost", async () => {
     const errors = consoleErrors.length;
     await page.route("**/api/tasks", async (route) => {
