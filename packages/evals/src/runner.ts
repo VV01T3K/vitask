@@ -1,18 +1,21 @@
 import type { LanguageModel } from "@vitask/coach";
 
 import { runCase } from "./harness.ts";
-import { judge } from "./judge.ts";
+import { type Judge, verdictOf } from "./judge.ts";
 import type { CaseResult, EvalCase } from "./types.ts";
 
 export type Target = { readonly provider: string; readonly model: string };
 
-const targetOf = ({ provider, name }: LanguageModel): Target => ({ provider, model: name });
+const targetOf = ({ provider, name }: { provider: string; name: string }): Target => ({
+  provider,
+  model: name,
+});
 
 export type SuiteOptions = {
   /** The model under test, for one case. */
   readonly model: (testCase: EvalCase) => LanguageModel;
   /** The judge for cases with a rubric; null skips judging (those cases then rely on their checks only). */
-  readonly judge: LanguageModel | null;
+  readonly judge: Judge | null;
   readonly concurrency: number;
   /** Stop starting cases once the suite has spent this much. */
   readonly budgetUsd: number;
@@ -63,7 +66,8 @@ export function percentile(values: readonly number[], p: number): number | null 
 
 export function summarize(results: readonly CaseResult[]): Summary {
   const ran = results.filter((r) => r.status !== "skipped");
-  const judged = ran.flatMap((r) => (r.judge ? [r.judge.score] : []));
+  const judged = ran.flatMap((r) => (r.judge ? [r.judge] : []));
+  const scores = judged.flatMap((verdict) => (verdict.score === null ? [] : [verdict.score]));
   const coachTokens = results.reduce((s, r) => s + r.inputTokens + r.outputTokens, 0);
   const judgeTokens = results.reduce((s, r) => s + r.judgeTokens, 0);
   const byCategory: Record<string, { passed: number; total: number }> = {};
@@ -81,7 +85,7 @@ export function summarize(results: readonly CaseResult[]): Summary {
     skipped: results.length - ran.length,
     passRate: ran.length === 0 ? 0 : passed / ran.length,
     gradedPassRate: passed / Math.max(1, passed + ran.filter((r) => r.status === "fail").length),
-    meanJudgeScore: judged.length === 0 ? null : judged.reduce((a, b) => a + b, 0) / judged.length,
+    meanJudgeScore: scores.length === 0 ? null : scores.reduce((a, b) => a + b, 0) / scores.length,
     judged: judged.length,
     totalTokens: coachTokens + judgeTokens,
     coachTokens,
@@ -153,12 +157,12 @@ async function grade(
   // Judge only what passed its deterministic checks; a failed case is failed whatever its prose is like.
   if (testCase.judge !== undefined && options.judge !== null && failures.length === 0) {
     try {
-      const judged = await judge(options.judge, testCase, outcome.run);
+      const judged = await options.judge.grade(testCase, outcome.run.text);
       verdict = judged.verdict;
       judgeTokens = judged.tokens;
       judgeCostUsd = judged.costUsd;
       if (!verdict) error = `judge gave no verdict: ${judged.reply.slice(0, 200)}`;
-      else if (!verdict.pass) failures.push(`judge ${verdict.score}/5: ${verdict.reason}`);
+      else if (!verdict.pass) failures.push(`judge ${verdictOf(verdict)}: ${verdict.reason}`);
     } catch (cause) {
       error = `judge failed: ${cause instanceof Error ? cause.message : String(cause)}`;
     }

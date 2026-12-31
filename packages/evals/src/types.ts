@@ -56,7 +56,8 @@ export type EvalCase = {
   readonly faux?: string;
 };
 
-export type JudgeVerdict = { score: number; pass: boolean; reason: string };
+/** A decision model gives no score, only whether the text passes. */
+export type JudgeVerdict = { score: number | null; pass: boolean; reason: string };
 
 export type CaseResult = {
   readonly id: string;

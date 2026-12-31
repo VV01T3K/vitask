@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { scriptedDecider } from "@vitask/coach";
 import * as Effect from "effect/Effect";
 
 import { DATASET } from "../src/dataset.ts";
-import { fauxCoach, fauxJudge } from "../src/faux.ts";
-import { parseVerdict } from "../src/judge.ts";
+import { fauxCoach, fauxJudge, fauxJudgeModel } from "../src/faux.ts";
+import { checkJudge, GRADED } from "../src/judge-check.ts";
+import { decisionJudge, parseVerdict, textJudge } from "../src/judge.ts";
 import { installRateLimitedFetch, parseResetMs } from "../src/ratelimit.ts";
 import { percentile, runSuite } from "../src/runner.ts";
 import { CATEGORIES, type EvalCase } from "../src/types.ts";
@@ -73,13 +75,13 @@ describe("harness on the faux model", () => {
   });
 
   it("leaves a case ungraded when the judge gives no verdict, and counts the time it took", async () => {
-    const judge = {
-      ...fauxJudge,
+    const judge = textJudge({
+      ...fauxJudgeModel,
       ask: () =>
-        Effect.delay(fauxJudge.ask({ system: "", prompt: "", maxTokens: 0 }), 30).pipe(
+        Effect.delay(fauxJudgeModel.ask({ system: "", prompt: "", maxTokens: 0 }), 30).pipe(
           Effect.map((answer) => ({ ...answer, text: "I would rather not say." })),
         ),
-    };
+    });
     const { results, summary } = await runSuite([byId("hype-release")], {
       model: fauxCoach(),
       judge,
@@ -107,6 +109,32 @@ describe("harness on the faux model", () => {
 });
 
 describe("helpers", () => {
+  it("counts where a judge disagrees with the graded messages", async () => {
+    const good = GRADED.filter((m) => m.good).length;
+    const check = await checkJudge(fauxJudge, 4);
+    expect(check).toMatchObject({ caught: 0, passed: good, good, unanswered: 0 });
+    expect(check.wrong).toHaveLength(check.bad);
+  });
+
+  it("fails a text for each question a decision model answers with no", async () => {
+    const judge = decisionJudge(
+      scriptedDecider((_state, questions) =>
+        Object.fromEntries(
+          Object.keys(questions).map((key) => [
+            key,
+            { type: "noul", noul: key === "grounded" ? 0.1 : 0.9 },
+          ]),
+        ),
+      ),
+    );
+    const { verdict } = await judge.grade(byId("wrapup-grounded"), "Five hours well spent.");
+    expect(verdict).toEqual({
+      score: null,
+      pass: false,
+      reason: "says something the situation does not support (90% sure)",
+    });
+  });
+
   it("parses judge verdicts", () => {
     expect(parseVerdict('Sure: {"score": 4, "reason": "ok"}')).toEqual({
       score: 4,

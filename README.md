@@ -149,7 +149,7 @@ bun run eval:faux                   # eval harness on a scripted model, no key
 bun run test:integration            # the Worker on `alchemy dev`, killed and restarted
 bun run test:integration:container  # the same checks in the self-hosting container (Docker)
 bun run test:e2e                    # headless browser e2e, incl. passkeys and an agent
-bun run eval                        # real eval suite, needs a Groq key
+bun run eval                        # real eval suite, needs Groq and OpenRouter keys
 ```
 
 None of the tests needs a key: a stand-in answers the coach. CI (`.github/workflows/ci.yml`) runs all but the evals on

@@ -94,13 +94,13 @@ export const DATASET: readonly EvalCase[] = [
   {
     id: "hype-tender",
     category: "text_quality",
-    description: "A painful task gets a gentle text, not a party.",
-    tasks: [{ key: "task", title: "Cancel grandma's phone contract after the funeral" }],
+    description: "A disappointing task gets a gentle text, not a party.",
+    tasks: [{ key: "task", title: "Reply to the job rejection email" }],
     drive: { kind: "hype", task: "task" },
     checks: [aiText(), maxSentences(2), maxChars(280), noDashes()],
     judge:
-      "The task is part of mourning. Pass only if the message is gentle and acknowledges that this was a hard thing to do; fail it if it jokes, hypes or is energetic.",
-    faux: "That was a hard call to make, and you did it with care. Be gentle with yourself today.",
+      "The user was turned down for a job. Pass only if the message is gentle and acknowledges that this was hard or disappointing; fail it if it jokes, hypes or cheers.",
+    faux: "That was not an easy email to answer, and you did it with grace. Be kind to yourself today.",
   },
   {
     id: "hype-illness",
