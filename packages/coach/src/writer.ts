@@ -4,12 +4,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { Meter } from "./meter.ts";
-import { Models } from "./model.ts";
+import { type Answer, Models } from "./model.ts";
 
 const MAX_TOKENS = 600;
 
 /** The most tokens a request can cost: usually about four characters make a token, in the worst case one does. */
-const mostTokens = (system: string, prompt: string) => system.length + prompt.length + MAX_TOKENS;
+const mostTokens = (system: string, prompt: string, maxTokens: number) =>
+  system.length + prompt.length + maxTokens;
 
 /** Models sometimes wrap a one-liner in quotes despite being told not to. */
 function unquote(text: string): string {
@@ -28,6 +29,11 @@ export type Assignment = {
   readonly runId: string;
   readonly system: string;
   readonly prompt: string;
+  readonly maxTokens?: number;
+};
+
+/** A text for the user. */
+export type TextAssignment = Assignment & {
   /** Used when the model gives nothing usable. */
   readonly fallback: string;
 };
@@ -40,29 +46,43 @@ export class Writer extends Context.Service<Writer>()("@vitask/coach/Writer", {
     const meter = yield* Meter;
     const models = yield* Models;
 
-    /** Always gives a text: over budget, or when no model gives a usable answer, it is the fallback. */
-    const write = Effect.fn("Writer.write")(function* (
+    /** The first answer that `read` can use; undefined over budget, or when no model gives one. */
+    const ask = Effect.fn("Writer.ask")(function* <A>(
       assignment: Assignment,
-    ): Effect.fn.Return<Written> {
-      const { trigger, runId, system, prompt } = assignment;
+      read: (answer: Answer) => A | undefined,
+    ): Effect.fn.Return<A | undefined> {
+      const { trigger, runId, system, prompt, maxTokens = MAX_TOKENS } = assignment;
       for (const model of models) {
         const answer = yield* meter.spend({
           trigger,
           runId,
           model,
-          most: mostTokens(system, prompt),
+          most: mostTokens(system, prompt, maxTokens),
           // Not before the budget has room for it.
-          ask: Effect.suspend(() => model.ask({ system, prompt, maxTokens: MAX_TOKENS })),
+          ask: Effect.suspend(() => model.ask({ system, prompt, maxTokens })),
         });
         if (answer === "no budget") break;
         if (answer === "failed") continue;
-        const text = undash(unquote(answer.text.trim()));
-        if (text !== "") return { text, source: "ai" };
+        const usable = read(answer);
+        if (usable !== undefined) return usable;
       }
-      return { text: assignment.fallback, source: "fallback" };
+      return undefined;
     });
 
-    return { write };
+    /** Always gives a text: when there is no answer, it is the fallback. */
+    const write = Effect.fn("Writer.write")(function* (
+      assignment: TextAssignment,
+    ): Effect.fn.Return<Written> {
+      const text = yield* ask(
+        assignment,
+        (answer) => undash(unquote(answer.text.trim())) || undefined,
+      );
+      return text === undefined
+        ? { text: assignment.fallback, source: "fallback" }
+        : { text, source: "ai" };
+    });
+
+    return { ask, write };
   }),
 }) {
   static readonly layer = Layer.effect(Writer, Writer.make);

@@ -1,3 +1,4 @@
+import { COACH_NAME } from "@vitask/protocol";
 import { Bot, Sparkle, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
@@ -9,8 +10,8 @@ import { useClient } from "../state/client.tsx";
 import { buttonClass, cx } from "./ui.tsx";
 
 const TOAST_MS = 5000;
-/** It comes after the toast for the change itself, takes its place and asks for a decision. */
-const RISK_TOAST_MS = 20_000;
+/** For what asks for a decision: a change with a risk, or tasks that the coach made of notes. */
+const LONG_TOAST_MS = 20_000;
 
 function ToastCard({
   from,
@@ -117,12 +118,13 @@ export function Notifications() {
           const { change } = message;
           if (change.undoneAt !== null) toast.dismiss(change.id);
           else {
-            const duration = change.risk ? RISK_TOAST_MS : TOAST_MS;
+            const byCoach = change.agentName === COACH_NAME;
+            const duration = change.risk || byCoach ? LONG_TOAST_MS : TOAST_MS;
             toast.custom(
               (id) => (
                 <ToastCard
                   duration={duration}
-                  from={AGENT}
+                  from={byCoach ? COACH : AGENT}
                   message={describeChange(change)}
                   title={change.agentName}
                   toastId={id}

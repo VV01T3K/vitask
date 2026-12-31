@@ -13,6 +13,8 @@ import {
   Nudge,
   Session,
   Snapshot,
+  SplitBody,
+  SplitResponse,
   STRICT,
   Task,
   TurnLogResponse,
@@ -36,6 +38,7 @@ export type ActionDeps = {
 };
 
 const decodeTask = Schema.decodeResult(CreateTaskBody, STRICT);
+const decodeNotes = Schema.decodeResult(SplitBody, STRICT);
 const decodeTimer = Schema.decodeResult(CreateTimerBody, STRICT);
 const decodeTimerChange = Schema.decodeResult(UpdateTimerBody, STRICT);
 
@@ -51,6 +54,9 @@ const NoContent = Schema.Undefined;
 const DEBRIEF_WITHIN_MS = 120_000;
 /** Ending a session does not wait longer than this for what is still being saved. */
 const SAVED_WITHIN_MS = 5_000;
+
+/** Two models can each take their full time. */
+const SPLIT_WITHIN_MS = 60_000;
 
 export type Actions = ReturnType<typeof createActions>;
 
@@ -151,6 +157,18 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
         () => http("POST", "/api/tasks", Task, body),
         (created) => ({ task: created }),
       );
+    },
+
+    /** Has the coach turn notes into tasks; resolves to how many came out. */
+    async splitNotes(id: string, text: string): Promise<{ added: number } | { error: UiError }> {
+      const parsed = decodeNotes({ id, text });
+      if (parsed._tag === "Failure") return { error: invalid(parsed.failure) };
+      try {
+        const options = { withinMs: SPLIT_WITHIN_MS };
+        return await http("POST", "/api/tasks/split", SplitResponse, parsed.success, options);
+      } catch (error) {
+        return { error: toUiError(error) };
+      }
     },
 
     completeTask(taskId: string) {

@@ -169,6 +169,15 @@ const MIGRATIONS = {
       writtenAt INTEGER NOT NULL
     )`;
   }),
+  "0008_dumps": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE dumps (
+      id TEXT PRIMARY KEY,
+      text TEXT NOT NULL,
+      added INTEGER,
+      createdAt INTEGER NOT NULL
+    )`;
+  }),
 };
 
 export const migrate = Migrator.make({})({

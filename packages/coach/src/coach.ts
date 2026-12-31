@@ -12,6 +12,7 @@ import {
   type ServerEvent,
   type Session,
   type Snapshot,
+  type SplitBody,
   type Task,
   type UpdateTaskBody,
   type UpdateTimerBody,
@@ -23,7 +24,14 @@ import * as Fiber from "effect/Fiber";
 import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 
-import { Agent, changedFields, type Image, type StoredChange, toAgentChange } from "./changes.ts";
+import {
+  Agent,
+  changedFields,
+  COACH_AGENT,
+  type Image,
+  type StoredChange,
+  toAgentChange,
+} from "./changes.ts";
 import { Settings } from "./config.ts";
 import { Decisions } from "./decider.ts";
 import { Alarm, Events, TimeZone } from "./host.ts";
@@ -40,9 +48,13 @@ import {
 } from "./prompts.ts";
 import { isWorthChecking, riskOf, riskQuestion } from "./risk.ts";
 import { sizeQuestion, suggestedMinutes } from "./size.ts";
+import { readSplit, SPLIT_SYSTEM, splitLines, splitPrompt } from "./split.ts";
 import { Store } from "./store.ts";
 import { DAY_MS, dayOfAnswer, dayQuestion, isDated, NO_DAY, urgencyQuestion } from "./timing.ts";
 import { Writer } from "./writer.ts";
+
+/** Room for the longest list that notes can hold. */
+const SPLIT_TOKENS = 3_000;
 
 /** Something the coach owes the user. `key` names it, so it never runs twice at once. */
 type Job = { readonly key: string; readonly run: Effect.Effect<void> };
@@ -319,6 +331,8 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         jobs.push({ key: `size:${taskId}`, run: sizeTask(taskId) });
       for (const claim of yield* store.dueTimings(now))
         jobs.push({ key: `timing:${claim.taskId}:${claim.writtenAt}`, run: timeTask(claim) });
+      for (const { id, text } of yield* store.unsplitDumps)
+        jobs.push({ key: `split:${id}`, run: splitDump(id, text) });
       for (const change of yield* store.uncheckedChanges)
         jobs.push({ key: `risk:${change.id}`, run: checkChange(change) });
       const undecided = yield* store.undecidedNext;
@@ -401,7 +415,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         title,
         ...changed,
         undoneAt: null,
-        risk: decider && isWorthChecking(changed) ? "unchecked" : null,
+        risk: decider && agent !== COACH_AGENT && isWorthChecking(changed) ? "unchecked" : null,
       };
       yield* store.insertChange(change);
       return change;
@@ -602,38 +616,98 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       return task;
     });
 
-    /** Creates several tasks with their steps as one change: all of them, or none. */
-    const createTasks = Effect.fn("Coach.createTasks")(function* (inputs: readonly NewTask[]) {
-      const { created, noted } = yield* transaction(
-        Effect.gen(function* () {
-          const tasks = [...(yield* store.tasks)];
-          const added: Task[] = [];
-          const add = Effect.fnUntraced(function* (input: CreateTaskBody) {
-            const task = yield* newTask(tasks, input);
-            yield* insertTask(task);
-            tasks.push(task);
-            added.push(task);
-            return task;
-          });
-          for (const { steps = [], ...input } of inputs) {
-            const task = yield* add(input);
-            for (const step of steps) yield* add({ ...step, parentId: task.id });
-          }
-          const title = added[0]?.title ?? "";
-          const change = yield* note(
-            "task.created",
-            added.length > 1 ? `${title} and ${added.length - 1} more` : title,
-            { tasks: added.map((after) => ({ before: null, after })) },
-          );
-          return { created: added, noted: change };
-        }),
+    /** Adds several tasks with their steps as one change, in a transaction. */
+    const addTasks = Effect.fnUntraced(function* (inputs: readonly NewTask[]) {
+      const tasks = [...(yield* store.tasks)];
+      const added: Task[] = [];
+      const add = Effect.fnUntraced(function* (input: CreateTaskBody) {
+        const task = yield* newTask(tasks, input);
+        yield* insertTask(task);
+        tasks.push(task);
+        added.push(task);
+        return task;
+      });
+      for (const { steps = [], ...input } of inputs) {
+        const task = yield* add(input);
+        for (const step of steps) yield* add({ ...step, parentId: task.id });
+      }
+      const title = added[0]?.title ?? "";
+      const change = yield* note(
+        "task.created",
+        added.length > 1 ? `${title} and ${added.length - 1} more` : title,
+        { tasks: added.map((after) => ({ before: null, after })) },
       );
+      return { created: added, noted: change };
+    });
+
+    const publishTasks = Effect.fnUntraced(function* ({
+      created,
+      noted,
+    }: Effect.Success<ReturnType<typeof addTasks>>) {
       yield* Effect.forEach(created, (task) => events.publish({ type: "task.upserted", task }), {
         discard: true,
       });
       yield* publishNote(noted);
       yield* kick;
-      return created;
+    });
+
+    /** Creates several tasks with their steps as one change: all of them, or none. */
+    const createTasks = Effect.fn("Coach.createTasks")(function* (inputs: readonly NewTask[]) {
+      const added = yield* transaction(addTasks(inputs));
+      yield* publishTasks(added);
+      return added.created;
+    });
+
+    /** Turns loose notes into tasks. Without a model every line becomes one, so nothing the user wrote is lost. */
+    const splitDump: (id: string, text: string) => Effect.Effect<void> = Effect.fn(
+      "Coach.splitDump",
+    )(
+      function* (id, text) {
+        const answer = yield* writer.ask(
+          {
+            trigger: "split",
+            runId: `split:${id}`,
+            system: SPLIT_SYSTEM,
+            prompt: splitPrompt(text),
+            maxTokens: SPLIT_TOKENS,
+          },
+          // One that was cut off misses tasks.
+          ({ text: list, cutOff }) => (cutOff ? undefined : readSplit(list)),
+        );
+        const added = yield* transaction(
+          Effect.gen(function* () {
+            const tasks = answer ?? splitLines(text);
+            const result = tasks.length > 0 ? yield* addTasks(tasks) : undefined;
+            yield* store.writeDump(id, result?.created.length ?? 0);
+            return result;
+          }),
+        );
+        if (added) yield* publishTasks(added);
+      },
+      Effect.provideService(Agent, COACH_AGENT),
+      Effect.orDie,
+    );
+
+    /** Saves notes, has them split into tasks and waits for it; returns how many tasks and steps that made. */
+    const splitNotes = Effect.fn("Coach.splitNotes")(function* ({ id, text }: SplitBody) {
+      const now = yield* Clock.currentTimeMillis;
+      yield* transaction(
+        Effect.gen(function* () {
+          if (yield* store.dump(id)) return;
+          const waiting = (yield* store.unsplitDumps).length + 1;
+          const room = LIMITS.tasksTotal - (yield* store.tasks).length;
+          if (room < waiting * LIMITS.dumpItems)
+            return yield* refuse(
+              "limit_reached",
+              `There are too many tasks in this workspace to add notes. Delete some first.`,
+            );
+          yield* store.claimDump(id, text, now);
+        }),
+      );
+      yield* kick;
+      const job = FiberMap.getUnsafe(running, `split:${id}`);
+      if (job._tag === "Some") yield* Fiber.join(job.value);
+      return (yield* store.dump(id))?.added ?? 0;
     });
 
     /** Completing a task records when, and has the coach write a short celebration, once per task. */
@@ -977,6 +1051,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       undoChange,
       createTask,
       createTasks,
+      splitNotes,
       updateTask,
       deleteTask,
       createTimer,

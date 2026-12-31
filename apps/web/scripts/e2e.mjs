@@ -30,7 +30,10 @@ if (!target) {
   if (build.status !== 0) process.exit(build.status ?? 1);
   if (!process.env.GROQ_API_KEY)
     groq = await standInForGroq({
-      answer: () => "Done and dusted. The next one is already nervous.",
+      answer: (prompt) =>
+        prompt.startsWith("The notes:")
+          ? "- Call the plumber\n  > 601 234 567\n- Plan the trip\n  - Book flights"
+          : "Done and dusted. The next one is already nervous.",
     });
   host = await createHost("alchemy", {
     MIN_TIMER_INTERVAL_SECONDS: "2",
@@ -241,6 +244,32 @@ try {
       await suggestion.waitFor({ state: "detached" });
       await visitor.close();
     });
+
+  await step("notes become tasks, and one click undoes that", async () => {
+    const visitor = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const fresh = await visitor.newPage();
+    await fresh.goto(`${base}/dashboard`);
+    await until("the check to pass", async () => {
+      const answer = await fresh.request.get(`${base}/api/human`);
+      return answer.ok() && (await answer.json()).siteKey === null;
+    });
+    await fresh.getByRole("textbox", { name: "Add task" }).evaluate((input) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text", "call the plumber 601 234 567\nplan the trip: book flights");
+      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true }));
+    });
+    await fresh.screenshot({ path: join(shots, "notes.png") });
+    await fresh.getByRole("button", { name: "Make tasks", exact: true }).click();
+    await fresh.getByRole("button", { name: /plumber complete$/ }).waitFor({ timeout: 60_000 });
+    await fresh.getByRole("textbox", { name: "Add task" }).waitFor();
+    await fresh.screenshot({ path: join(shots, "notes-tasks.png") });
+    await fresh.getByRole("button", { name: "Undo", exact: true }).click();
+    await until("the tasks to go", async () => {
+      const { tasks } = await (await fresh.request.get(`${base}/api/snapshot`)).json();
+      return tasks.length === 0;
+    });
+    await visitor.close();
+  });
 
   await step("what could not be saved is not lost", async () => {
     const errors = consoleErrors.length;

@@ -1,4 +1,5 @@
 import { dayOf } from "@vitask/protocol";
+import { Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useServerNow } from "../../hooks/useServerNow.ts";
@@ -7,6 +8,7 @@ import type { State } from "../../state/types.ts";
 import { byUrgency, type TaskTree, taskTree, viewTasks } from "../../state/view.ts";
 import { SectionLabel } from "../ui.tsx";
 import { AddTaskInput } from "./AddTaskInput.tsx";
+import { NotesInput } from "./NotesInput.tsx";
 import { TaskItem } from "./TaskItem.tsx";
 import { URGENCY } from "./UrgencySelect.tsx";
 
@@ -39,6 +41,8 @@ export function TasksPanel() {
   );
   const today = dayOf(now);
   const parts = byUrgency(open, timings, today);
+  /** The notes to make tasks of, while that is open. */
+  const [notes, setNotes] = useState<string | null>(null);
   const hypes = server?.hypes ?? [];
   const suggested = (id: string) => server?.sizes.find((size) => size.taskId === id)?.minutes;
   const complete = (id: string) => {
@@ -76,12 +80,27 @@ export function TasksPanel() {
         ) : null}
       </div>
 
-      <AddTaskInput
-        autoFocus
-        label="Add task"
-        onAdd={(id, title) => actions.addTask({ id, title })}
-        placeholder="What are you working on..."
-      />
+      {notes === null ? (
+        <>
+          <AddTaskInput
+            autoFocus
+            label="Add task"
+            onAdd={(id, title) => actions.addTask({ id, title })}
+            onPasteLines={setNotes}
+            placeholder="What are you working on..."
+          />
+          <button
+            className="text-vitask-text-secondary hover:text-vitask-accent inline-flex items-center gap-1.5 self-start px-1 text-xs transition"
+            onClick={() => setNotes("")}
+            type="button"
+          >
+            <Sparkles aria-hidden="true" size={12} />
+            Make tasks from notes
+          </button>
+        </>
+      ) : (
+        <NotesInput initial={notes} onClose={() => setNotes(null)} />
+      )}
 
       <ul className="flex flex-col gap-0.5">
         {open.length === 0 && done.length === 0 ? (
