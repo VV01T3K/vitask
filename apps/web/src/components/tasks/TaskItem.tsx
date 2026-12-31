@@ -1,6 +1,6 @@
 import type { Hype, Task } from "@vitask/protocol";
-import { ListPlus, RotateCcw, Sparkles, X } from "lucide-react";
-import { useState } from "react";
+import { ListPlus, NotebookText, RotateCcw, Sparkles, X } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 
 import { useParticleBurst } from "../../hooks/useParticleBurst.ts";
 import { fmtMinutes, relTime } from "../../lib/format.ts";
@@ -33,6 +33,7 @@ export function TaskItem({
   now,
 }: TaskItemProps) {
   const [addingStep, setAddingStep] = useState(false);
+  const notes = useNotes(task);
   const actions = useActions();
   const isPending = pending(task.id);
   const doneSteps = steps.filter((step) => step.status === "done").length;
@@ -44,7 +45,7 @@ export function TaskItem({
   return (
     <li className="flex flex-col">
       {task.status === "done" ? (
-        <DoneRow hype={hype} now={now} task={task} />
+        <DoneRow hype={hype} notesButton={notes.button} now={now} task={task} />
       ) : (
         <div className="group hover:bg-vitask-elevated focus-within:bg-vitask-elevated relative flex min-h-11 items-center gap-3 rounded px-3 transition-colors">
           <CompleteButton
@@ -55,6 +56,7 @@ export function TaskItem({
           <span className="text-vitask-text-primary min-w-0 flex-1 truncate text-sm">
             {task.title}
           </span>
+          {notes.button}
           {steps.length > 0 ? (
             <span
               className="font-vitask-mono text-vitask-text-tertiary shrink-0 text-[11px] tabular-nums"
@@ -92,6 +94,7 @@ export function TaskItem({
           </button>
         </div>
       )}
+      {notes.text}
 
       {steps.length > 0 || addingStep ? (
         <ul
@@ -122,6 +125,42 @@ export function TaskItem({
       ) : null}
     </li>
   );
+}
+
+/** The notes on a task, which mostly the user's agents write: a button for its row, and the text to put below that. */
+function useNotes({ title, notes, parentId }: Task) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (notes.trim() === "") return { button: null, text: null };
+  return {
+    button: (
+      <button
+        aria-controls={open ? id : undefined}
+        aria-expanded={open}
+        aria-label={`Notes on ${title}`}
+        className={cx(
+          "hover:text-vitask-accent hover:bg-vitask-accent/10 hover:border-vitask-accent/30 inline-flex size-7 shrink-0 items-center justify-center rounded border border-transparent transition",
+          open ? "text-vitask-accent" : "text-vitask-text-secondary",
+        )}
+        onClick={() => setOpen((shown) => !shown)}
+        title={open ? "Hide the notes" : "Show the notes"}
+        type="button"
+      >
+        <NotebookText aria-hidden="true" size={14} />
+      </button>
+    ),
+    text: open ? (
+      <p
+        className={cx(
+          "border-vitask-border-bright text-vitask-text-secondary mr-3 mb-2 border-l-2 pl-3 text-xs leading-relaxed break-words whitespace-pre-wrap",
+          parentId === null ? "ml-[42px]" : "ml-[28px]",
+        )}
+        id={id}
+      >
+        {notes}
+      </p>
+    ) : null,
+  };
 }
 
 function CompleteButton({
@@ -203,7 +242,17 @@ function ReopenButton({
   );
 }
 
-function DoneRow({ task, hype, now }: { task: Task; hype: Hype | undefined; now: number }) {
+function DoneRow({
+  task,
+  hype,
+  now,
+  notesButton,
+}: {
+  task: Task;
+  hype: Hype | undefined;
+  now: number;
+  notesButton: ReactNode;
+}) {
   const actions = useActions();
   const [showHype, setShowHype] = useState(false);
   return (
@@ -212,6 +261,7 @@ function DoneRow({ task, hype, now }: { task: Task; hype: Hype | undefined; now:
       <span className="text-vitask-text-secondary min-w-0 flex-1 truncate text-[13px] line-through">
         {task.title}
       </span>
+      {notesButton}
       {task.completedAt ? (
         <span className="text-vitask-text-tertiary shrink-0 text-xs">
           {relTime(task.completedAt, now)}
@@ -264,39 +314,48 @@ function StepRow({
   onComplete: () => void;
 }) {
   const actions = useActions();
+  const notes = useNotes(step);
   const done = step.status === "done";
   return (
-    <li className="group flex min-h-8 items-center gap-2.5 rounded pr-1 pl-1">
-      {done ? (
-        <ReopenButton label={step.title} onReopen={() => void actions.reopenTask(step.id)} small />
-      ) : (
-        <CompleteButton finishing={finishing} label={step.title} onComplete={onComplete} small />
-      )}
-      <span
-        className={cx(
-          "min-w-0 flex-1 truncate text-[13px]",
-          done ? "text-vitask-text-tertiary line-through" : "text-vitask-text-secondary",
+    <li className="flex flex-col">
+      <div className="group flex min-h-8 items-center gap-2.5 rounded pr-1 pl-1">
+        {done ? (
+          <ReopenButton
+            label={step.title}
+            onReopen={() => void actions.reopenTask(step.id)}
+            small
+          />
+        ) : (
+          <CompleteButton finishing={finishing} label={step.title} onComplete={onComplete} small />
         )}
-      >
-        {step.title}
-      </span>
-      {!done ? (
-        <EstimateSelect
+        <span
+          className={cx(
+            "min-w-0 flex-1 truncate text-[13px]",
+            done ? "text-vitask-text-tertiary line-through" : "text-vitask-text-secondary",
+          )}
+        >
+          {step.title}
+        </span>
+        {notes.button}
+        {!done ? (
+          <EstimateSelect
+            disabled={pending}
+            label={step.title}
+            onChange={(minutes) => void actions.setEstimate(step.id, minutes)}
+            value={step.estimateMinutes}
+          />
+        ) : null}
+        <button
+          aria-label={`Delete step ${step.title}`}
+          className={deleteClass}
           disabled={pending}
-          label={step.title}
-          onChange={(minutes) => void actions.setEstimate(step.id, minutes)}
-          value={step.estimateMinutes}
-        />
-      ) : null}
-      <button
-        aria-label={`Delete step ${step.title}`}
-        className={deleteClass}
-        disabled={pending}
-        onClick={() => void actions.deleteTask(step.id)}
-        type="button"
-      >
-        <X aria-hidden="true" size={14} />
-      </button>
+          onClick={() => void actions.deleteTask(step.id)}
+          type="button"
+        >
+          <X aria-hidden="true" size={14} />
+        </button>
+      </div>
+      {notes.text}
     </li>
   );
 }

@@ -9,7 +9,7 @@ The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
 
 ## What it does
 
-- **Tasks.** A task list with steps and time estimates.
+- **Tasks.** A task list with steps and time estimates, and the notes your agents leave on them.
 - **Server-side nudges.** Care timers (hydration, eye rest, your own) run on the server. When one
   fires, the coach writes a short break nudge from the timer's purpose and your progress. Close the tab and the
   timers keep running, and the breaks count in the debrief.
