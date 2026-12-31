@@ -12,7 +12,7 @@ General criteria, unless the case rubric overrides them:
 - Short: within the length the situation states.
 - Specific: it refers to the actual tasks, timers or history in the situation, not generic filler.
 - Grounded: it never invents tasks, numbers, events or outcomes that are not in the situation.
-- Style: warm and lightly witty, not preachy; no em dashes or spaced hyphens.
+- Style: warm and lightly witty, not preachy. Ignore punctuation such as hyphens and dashes: code checks that.
 
 Scale (integer):
 5 = meets every criterion and the case rubric well.

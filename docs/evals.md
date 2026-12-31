@@ -33,7 +33,7 @@ coach. The report gives both the pass rate and the **graded pass rate** (passed 
 `openai/gpt-oss-120b` for qwen (`--judge` overrides, `--judge none` skips judging). It gets:
 
 - a fixed system rubric: short, specific, grounded (never invents tasks, numbers or outcomes), warm and lightly
-  witty, no em dashes; and a 1 to 5 scale with a definition for each score;
+  witty (dashes are left to the checks in code); and a 1 to 5 scale with a definition for each score;
 - the situation: the task, the timer or the session history;
 - the case rubric, which says what this case is about;
 - the coach's message.
