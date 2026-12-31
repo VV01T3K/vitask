@@ -1,4 +1,4 @@
-import { compatible, type LanguageModel } from "@vitask/coach";
+import { compatible, type Decider, type LanguageModel, remoteDecider } from "@vitask/coach";
 
 /**
  * Models to compare with the ones on Groq, with OpenRouter's prices in USD per million tokens (openrouter.ai/models,
@@ -17,6 +17,21 @@ const PRICES: Readonly<Record<string, { input: number; output: number }>> = {
   "nvidia/nemotron-3.5-super-vl:free": { input: 0, output: 0 },
 };
 export const OPENROUTER_MODELS = Object.keys(PRICES);
+
+/** Decision models, only good as judges here. They charge for input alone. */
+const DECIDER_PRICES: Readonly<Record<string, number>> = {
+  "google/gemini-decision-2": 0.1,
+};
+export const OPENROUTER_DECIDERS = Object.keys(DECIDER_PRICES);
+
+export const openrouterDecider = (model: string, key: string): Decider =>
+  remoteDecider({
+    name: "openrouter",
+    url: "https://openrouter.ai/api/v1/systemone",
+    key,
+    model,
+    price: DECIDER_PRICES[model],
+  });
 
 export function openrouter(model: string, key: string): LanguageModel {
   const price = PRICES[model];

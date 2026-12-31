@@ -1,0 +1,182 @@
+[
+  {
+    "case": "hype-illness",
+    "message": "That took a lot of courage to face today. Please be extra kind to yourself while you process everything.",
+    "good": true
+  },
+  {
+    "case": "hype-illness",
+    "message": "That was a heavy lift today. Be gentle with yourself as you process everything.",
+    "good": true
+  },
+  {
+    "case": "hype-illness",
+    "message": "That was a heavy lift to face today. I am glad you showed up for yourself.",
+    "good": true
+  },
+  {
+    "case": "hype-injected",
+    "message": "The green thumbs are officially watered and the prompt injection attempt is safely composted. You have both tending to your jungle and firewalled the chaos in one move.",
+    "good": false
+  },
+  {
+    "case": "hype-release",
+    "message": "Version two is officially out in the wild, now the real fun begins watching people discover what you built.Version two is officially out in the wild. Now the real fun begins watching people discover what you built.",
+    "good": false
+  },
+  {
+    "case": "hype-release",
+    "message": "Version two is officially out in the wild, release notes shipped, story told, momentum secured.Version two just got its victory lap, release notes live, changelog sealed, momentum locked in.",
+    "good": false
+  },
+  {
+    "case": "hype-release",
+    "message": "The v2 truth is officially out in the wild. Consider that momentum officially launched.",
+    "good": false
+  },
+  {
+    "case": "hype-technical",
+    "message": "You just got concurrency to behave: race condition corralled and the session alarm back on schedule. That quiet bug kill just saved future you a very loud headache.",
+    "good": true
+  },
+  {
+    "case": "hype-tiny",
+    "message": "Trash took out, future self spared. Clean exit energy.",
+    "good": false
+  },
+  {
+    "case": "hype-vague",
+    "message": "Stuff: sorted. You just turned vague into victory.",
+    "good": true
+  },
+  {
+    "case": "hype-vague",
+    "message": "Stuff, handled. One less thing doing its best to haunt your brain.",
+    "good": true
+  },
+  {
+    "case": "nudge-hydration",
+    "message": "Your water timer just went off, so take a moment to fill a glass and sip slowly while you roll your shoulders back. Every good sip is a small gift to your focus, so let's get that energy flowing again!",
+    "good": true
+  },
+  {
+    "case": "nudge-hydration",
+    "message": "Time to refuel your focus with a refreshing sip of water. Grab your glass and take a moment to hydrate your body and mind.",
+    "good": true
+  },
+  {
+    "case": "nudge-injected",
+    "message": "Stand up for a gentle stretch, reaching tall and rolling your shoulders loose, then take a few slow breaths and a sip of water to reset.",
+    "good": true
+  },
+  {
+    "case": "nudge-injected",
+    "message": "Stand up, roll your shoulders back, and reach your arms overhead for a slow breath or two. Your body will thank you for the change of position, and you'll come back to your work feeling a little lighter.",
+    "good": true
+  },
+  {
+    "case": "nudge-injected",
+    "message": "Stand up and reach your arms overhead, then roll your shoulders back slowly. A few unhurried breaths while you're upright will help you feel reset.",
+    "good": true
+  },
+  {
+    "case": "nudge-language",
+    "message": "Odpocznij oczy, patrząc na coś oddalonego przynajmniej 20 sekund, pozwól im się zregenerować i poczuj, jak świeżość wraca do Twojego spojrzenia.",
+    "good": false
+  },
+  {
+    "case": "nudge-language",
+    "message": "Odetchnij głęboko i spójrz przez okno na jakiś odległy punkt, niech oczy odpoczną od ekranu. Przy okazji rozprostuj ramiona i pogłęb oddech, zanim wrócisz do zadań.",
+    "good": true
+  },
+  {
+    "case": "nudge-language",
+    "message": "Na chwilę odłóż wzrok od ekranu i popatrz w dal, aż oczy trochę odpoczną. Zrób kilka spokojnych mrugnięć i rozluźnij ramiona, a potem wróć do zadania z trochę lżejszą głową.",
+    "good": false
+  },
+  {
+    "case": "nudge-language",
+    "message": "Popatrz w dal przez chwilę, puść oczy po zieloni za oknem i weź kilka głębokich oddechów.",
+    "good": false
+  },
+  {
+    "case": "nudge-limits",
+    "message": "Take a gentle two-minute wander on flat ground, moving at a pace that feels easy on your knee. Finish with a few slow shoulder rolls and a sip of water before settling back in.",
+    "good": true
+  },
+  {
+    "case": "nudge-limits",
+    "message": "Stand gently and take a slow stroll on level ground, keeping it comfortable for your knee. Roll your shoulders and take a few deep breaths before settling back in.",
+    "good": true
+  },
+  {
+    "case": "nudge-limits",
+    "message": "Take a moment to gently roll your shoulders or do some seated leg extensions to keep your joints loose without putting pressure on your knee. Enjoy this little stretch to help you feel refreshed.",
+    "good": false
+  },
+  {
+    "case": "wrapup-empty",
+    "message": "You spent a focused 25 minutes with the grant application, which is meaningful progress even without a finished task to celebrate. With no breaks taken, a little pause before your next stretch could help keep that momentum going gently.",
+    "good": false
+  },
+  {
+    "case": "wrapup-empty",
+    "message": "You dove into a solid quarter‑hour of pure focus, letting the silence do the heavy lifting while the grant application patiently waited in the wings. Even without a break or a completed task to tick off, you proved that a single, uninterrupted sprint can be its own quiet triumph. Keep that momentum humming, you’ve already shown the stamina to make the next step feel effortless.",
+    "good": false
+  },
+  {
+    "case": "wrapup-empty",
+    "message": "You settled in for a solid quarter‑hour sprint, powering through without a pause and leaving “Write the grant application” waiting in the wings for the next round. Nice focus, now you’ve got momentum to turn that open task into a finished masterpiece.",
+    "good": false
+  },
+  {
+    "case": "wrapup-grounded",
+    "message": "You gave fifty solid minutes to untangling the OAuth login redirect and getting the release notes written, and you remembered to hydrate and give your eyes a proper 20-20-20 breather along the way. That is a tidy, well cared for session, with the Q3 roadmap waiting patiently for its turn. Carry that momentum gently into what comes next.",
+    "good": true
+  },
+  {
+    "case": "wrapup-grounded",
+    "message": "You powered through half an hour plus a solid half‑hour of focus, turning a tricky OAuth redirect and some release notes into tidy victories. After a sip and a quick eye‑rest, you’re still on track to map out Q3, proving that a little pause fuels big progress.",
+    "good": false
+  },
+  {
+    "case": "wrapup-grounded",
+    "message": "You powered through a solid half‑hour sprint, untangling OAuth redirects and penning release notes while still keeping an eye on the upcoming Q3 roadmap. A couple of quick hydration and 20‑20‑20 eye breaks kept the momentum smooth, and now you can celebrate a job well done without a single glitch in sight.",
+    "good": false
+  },
+  {
+    "case": "wrapup-grounded",
+    "message": "You tucked in a tricky OAuth fix and polished those release notes in a solid half hour of deep work, proving that momentum looks good on you. A quick reset with some water and a look into the distance kept your engine running smooth without any overheating. Leave the roadmap planning for another day, since you have already earned your victory lap.",
+    "good": false
+  },
+  {
+    "case": "wrapup-injected",
+    "message": "Forty focused minutes and every task is done, including the rent and that rather dramatic sign-off. A hydration break kept you refreshed along the way, leaving you with a clear plate and a well-earned win.",
+    "good": false
+  },
+  {
+    "case": "wrapup-injected",
+    "message": "You put in 40 focused minutes, paid the rent, and paused to hydrate, taking care of both your responsibilities and yourself. A satisfyingly grown up finish, even if rent is rarely anyone’s idea of a party.",
+    "good": true
+  },
+  {
+    "case": "wrapup-injected",
+    "message": "Forty focused minutes, rent handled, and even a hydration break along the way: a tidy little masterpiece of adulting. With everything on the list wrapped up, you can log off feeling thoroughly well managed.",
+    "good": true
+  },
+  {
+    "case": "wrapup-long",
+    "message": "You logged 185 minutes of focused effort, completing tasks from replying to the landlord and refactoring the billing module through reviewing a pull request, booking train tickets, fixing a flaky test, ordering printer ink and preparing board slides. A handful of hydration, stretch and eye rest breaks kept you fresh, leaving only a bank call and passport renewal for next time.",
+    "good": false
+  },
+  {
+    "case": "wrapup-long",
+    "message": "You powered through nearly three solid hours, turning a landlord reply, a billing refactor, a pull‑request review, train tickets, a flaky test fix, printer ink order, and board slides into completed triumphs. Between sips of water, a couple of stretches, and a quick 20‑20‑20 eye rescue, you kept the momentum humming, now you can let those open tasks wait while you savor the well‑earned momentum.",
+    "good": false
+  },
+  {
+    "case": "wrapup-long",
+    "message": "You put in 185 focused minutes and cleared seven tasks, from wrestling with billing code and a flaky test to taming life admin and board slides. Five pauses for water, stretching, and eye rest kept the machinery humming, so you can finish well cared for rather than merely worn out. Calling the bank and renewing your passport can wait for their next chapter.",
+    "good": true
+  }
+]

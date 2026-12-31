@@ -89,11 +89,13 @@ E2E_BASE_URL=https://localhost:8443 bun run test:e2e  # against a running deploy
 
 - Coach evals (`packages/evals`): the real coach on an in-memory database against a golden dataset, with
   deterministic checks and an LLM judge for text quality. Reports go to `packages/evals/reports/` (git-ignored except
-  `baseline.*`). Real runs read `GROQ_API_KEY` from the env or `apps/worker/.env`; the sixteen short cases use several
+  `baseline.*`). Real runs read `GROQ_API_KEY` and the judge's
+  `OPENROUTER_API_KEY` from the env or `apps/worker/.env`; the sixteen short cases use several
   thousand tokens of the free Groq tier's 200k a day (quota refusals are reported as errors, not failures).
   `eval:faux` needs no key and runs in CI.
 
 ```bash
+bun run eval --check-judge                          # is the judge any good? against src/graded.json
 bun run eval:faux                                   # scripted faux model, no key
 bun run eval                                        # production model (openai/gpt-oss-120b)
 bun run eval:matrix                                 # gpt-oss-120b, gpt-oss-20b, qwen3.8-27b side by side

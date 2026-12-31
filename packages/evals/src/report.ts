@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { verdictOf } from "./judge.ts";
 import type { SuiteResult, Summary } from "./runner.ts";
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
@@ -16,7 +17,7 @@ export function caseTable(suite: SuiteResult): string {
       r.id,
       r.category,
       r.status.toUpperCase(),
-      r.judge ? `${r.judge.score}/5` : "",
+      r.judge ? verdictOf(r.judge) : "",
       String(r.inputTokens + r.outputTokens + r.judgeTokens),
       usd(r.costUsd + r.judgeCostUsd),
       ms(r.durationMs),
