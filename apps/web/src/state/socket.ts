@@ -27,8 +27,8 @@ export function backoffMs(attempt: number, random: number): number {
 }
 
 /**
- * One WebSocket to the workspace, kept open: reconnects with backoff, asks for a fresh snapshot after a reconnect
- * (events are not replayed), and validates every message against the protocol.
+ * One WebSocket to the workspace, kept open: reconnects with backoff and validates every message against the protocol.
+ * Events are not replayed; instead, the server greets every connection with a fresh snapshot.
  */
 export class LiveSocket {
   #socket: WebSocket | null = null;
@@ -76,12 +76,9 @@ export class LiveSocket {
     this.#socket = socket;
     socket.onopen = () => {
       if (this.#socket !== socket) return;
-      const reconnect = this.#everOpened;
       this.#everOpened = true;
       this.#attempt = 0;
       this.dispatch({ type: "connection", connection: { status: "open" } });
-      // The server greets every connection with a snapshot; after a gap, ask again in case it raced ahead.
-      if (reconnect) this.#send({ type: "resync" });
       this.#schedulePing();
     };
     socket.onmessage = (event) => {
@@ -106,6 +103,10 @@ export class LiveSocket {
       return;
     }
     this.#schedulePing(); // any message proves the line is alive
+    if (message.success.type === "hello") {
+      const { snapshot } = message.success;
+      return this.dispatch({ type: "snapshot", snapshot, receivedAt: this.env.now() });
+    }
     this.dispatch({ type: "message", message: message.success });
   }
 

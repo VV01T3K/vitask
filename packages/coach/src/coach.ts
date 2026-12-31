@@ -736,10 +736,11 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
 
     // ---------------------------------------------------------------------------------------------------------------
 
-    const snapshot = Effect.gen(function* (): Effect.fn.Return<Snapshot> {
+    const readSnapshot = Effect.gen(function* (): Effect.fn.Return<Snapshot> {
       const session = (yield* store.latestSession) ?? null;
       return {
         protocol: PROTOCOL_VERSION,
+        now: yield* Clock.currentTimeMillis,
         tasks: yield* store.tasks,
         timers: yield* store.timers,
         session,
@@ -747,14 +748,22 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         hypes: yield* store.hypes(20),
         budget: yield* writer.budget,
       };
-    }).pipe(Effect.withSpan("Coach.snapshot"));
+    });
+
+    /**
+     * Hands over everything there is at one moment. `use` runs before anything can change again, so a client that is
+     * sent the snapshot there gets every later change after it.
+     */
+    const withSnapshot = <A>(use: (snapshot: Snapshot) => A) =>
+      store.transaction(Effect.map(readSnapshot, use)).pipe(Effect.withSpan("Coach.withSnapshot"));
 
     // Work that a previous process left behind, including one whose alarm was given up on.
     yield* setAlarm;
 
     return {
       wake,
-      snapshot,
+      withSnapshot,
+      snapshot: withSnapshot((snapshot) => snapshot),
       turns: store.turns,
       changes: (limit: number) =>
         Effect.map(store.changes(limit), (changes) => changes.map(toAgentChange)),

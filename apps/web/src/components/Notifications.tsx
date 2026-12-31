@@ -3,6 +3,7 @@ import { type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
 
 import { describeChange } from "../lib/changes.ts";
+import { describeError } from "../lib/errors.ts";
 import { useClient } from "../state/client.tsx";
 import { buttonClass, cx } from "./ui.tsx";
 
@@ -114,7 +115,11 @@ export function Notifications() {
                   {change.undoable ? (
                     <button
                       className={cx(buttonClass.secondary, "self-start px-3 py-1")}
-                      onClick={() => void actions.undoChange(change.id)}
+                      onClick={() =>
+                        void actions.undoChange(change.id).then((error) => {
+                          if (error) toast.error(describeError(error));
+                        })
+                      }
                       type="button"
                     >
                       Undo

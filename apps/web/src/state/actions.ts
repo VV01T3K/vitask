@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import { type http as httpFn, RequestFailed, toUiError } from "./api.ts";
 import type { Store } from "./store.ts";
 import type { Op, OpResult, UiError } from "./types.ts";
+import { opTarget } from "./view.ts";
 
 export type ActionDeps = {
   store: Store;
@@ -45,8 +46,13 @@ export type Actions = ReturnType<typeof createActions>;
 
 export function createActions({ store, http, now, newId, notify }: ActionDeps) {
   const { dispatch } = store;
-  /** The tasks on their way to the server, which cannot change them before it has them. */
-  const creating = new Map<string, Promise<UiError | null>>();
+  /** Server time, which is what everything the server saves is dated by. */
+  const serverNow = () => now() + store.getState().clockOffsetMs;
+  /**
+   * The last write to each task and timer. The next one to the same row waits for it, so the server gets them in the
+   * order the user made them. Resolves to the reason when the row does not exist because creating it failed.
+   */
+  const writes = new Map<string, Promise<UiError | null>>();
 
   /** Shows `op` at once, sends the request, then keeps the server's answer or rolls back. */
   async function optimistic<T>(
@@ -55,8 +61,23 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
     toResult: (value: T) => OpResult,
   ): Promise<UiError | null> {
     dispatch({ type: "op.begin", op });
+    const row = opTarget(op);
+    const earlier = writes.get(row);
+    const send = async () => {
+      const missing = earlier && (await earlier);
+      if (missing) throw new RequestFailed(missing);
+      return request();
+    };
+    const sent = send();
+    const write = sent.then(
+      () => null,
+      async (error: unknown) =>
+        op.kind === "task.create" ? toUiError(error) : ((await earlier) ?? null),
+    );
+    writes.set(row, write);
+    void write.then(() => writes.get(row) === write && writes.delete(row));
     try {
-      dispatch({ type: "op.commit", opId: op.id, result: toResult(await request()) });
+      dispatch({ type: "op.commit", opId: op.id, result: toResult(await sent) });
       return null;
     } catch (error) {
       dispatch({ type: "op.rollback", opId: op.id });
@@ -70,13 +91,8 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
   };
 
   function patchTask(taskId: string, patch: Partial<Task>, request: () => Promise<Task>) {
-    const send = async () => {
-      const failure = await creating.get(taskId);
-      if (failure) throw new RequestFailed(failure);
-      return request();
-    };
     return reportFailure(
-      optimistic({ id: newId(), kind: "task.patch", taskId, patch }, send, (task) => ({ task })),
+      optimistic({ id: newId(), kind: "task.patch", taskId, patch }, request, (task) => ({ task })),
     );
   }
 
@@ -85,14 +101,8 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
     async bootstrap(): Promise<UiError | null> {
       const sentAt = now();
       try {
-        const { data, serverDate } = await http("GET", "/api/snapshot", Snapshot);
-        // `Date` has whole seconds: only a skew larger than that rounding is worth correcting.
-        const offset = serverDate === null ? 0 : serverDate - (sentAt + now()) / 2;
-        dispatch({
-          type: "snapshot",
-          snapshot: data,
-          clockOffsetMs: Math.abs(offset) > 1_500 ? offset : 0,
-        });
+        const snapshot = await http("GET", "/api/snapshot", Snapshot);
+        dispatch({ type: "snapshot", snapshot, receivedAt: Math.round((sentAt + now()) / 2) });
         return null;
       } catch (error) {
         return toUiError(error);
@@ -103,7 +113,7 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       const parsed = decodeTask(input);
       if (parsed._tag === "Failure") return Promise.resolve(invalid(parsed.failure));
       const body = { ...parsed.success, id: parsed.success.id ?? `task_${newId()}` };
-      const at = now();
+      const at = serverNow();
       const task: Task = {
         id: body.id,
         title: body.title,
@@ -116,36 +126,28 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
         updatedAt: at,
         completedAt: null,
       };
-      const saved = optimistic(
+      return optimistic(
         { id: newId(), kind: "task.create", task },
-        async () => (await http("POST", "/api/tasks", Task, body)).data,
+        () => http("POST", "/api/tasks", Task, body),
         (created) => ({ task: created }),
       );
-      creating.set(task.id, saved);
-      return saved.finally(() => creating.delete(task.id));
     },
 
     completeTask(taskId: string) {
-      return patchTask(
-        taskId,
-        { status: "done", completedAt: now() },
-        async () => (await http("POST", `/api/tasks/${taskId}/complete`, Task)).data,
+      return patchTask(taskId, { status: "done", completedAt: serverNow() }, () =>
+        http("POST", `/api/tasks/${taskId}/complete`, Task),
       );
     },
 
     reopenTask(taskId: string) {
-      return patchTask(
-        taskId,
-        { status: "open", completedAt: null },
-        async () => (await http("PATCH", `/api/tasks/${taskId}`, Task, { status: "open" })).data,
+      return patchTask(taskId, { status: "open", completedAt: null }, () =>
+        http("PATCH", `/api/tasks/${taskId}`, Task, { status: "open" }),
       );
     },
 
     setEstimate(taskId: string, estimateMinutes: number | null) {
-      return patchTask(
-        taskId,
-        { estimateMinutes },
-        async () => (await http("PATCH", `/api/tasks/${taskId}`, Task, { estimateMinutes })).data,
+      return patchTask(taskId, { estimateMinutes }, () =>
+        http("PATCH", `/api/tasks/${taskId}`, Task, { estimateMinutes }),
       );
     },
 
@@ -164,9 +166,9 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       const parsed = decodeTimer(input);
       if (parsed._tag === "Failure") return invalid(parsed.failure);
       try {
-        const { data } = await http("POST", "/api/timers", CareTimer, parsed.success);
+        const timer = await http("POST", "/api/timers", CareTimer, parsed.success);
         // No op to drop: `op.commit` only folds the answer into the server state.
-        dispatch({ type: "op.commit", opId: "", result: { timer: data } });
+        dispatch({ type: "op.commit", opId: "", result: { timer } });
         return null;
       } catch (error) {
         return toUiError(error);
@@ -178,13 +180,12 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
       if (parsed._tag === "Failure") return Promise.resolve(invalid(parsed.failure));
       return optimistic(
         { id: newId(), kind: "timer.patch", timerId, patch: parsed.success },
-        async () => (await http("PATCH", `/api/timers/${timerId}`, CareTimer, parsed.success)).data,
+        () => http("PATCH", `/api/timers/${timerId}`, CareTimer, parsed.success),
         (timer) => ({ timer }),
       );
     },
 
     deleteTimer(timerId: string) {
-      dispatch({ type: "nudge.dismiss", timerId });
       return reportFailure(
         optimistic(
           { id: newId(), kind: "timer.delete", timerId },
@@ -204,13 +205,15 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
 
     /** Resolves when the server has the debrief (or gave up waiting for it). */
     async endSession(): Promise<UiError | null> {
+      // The debrief is about what the user did until now, so that has to be there first.
+      await Promise.all(writes.values());
       return sessionRequest("/api/session/end");
     },
 
     async loadTurns(): Promise<UiError | null> {
       try {
-        const { data } = await http("GET", "/api/turns?limit=100", TurnLogResponse);
-        dispatch({ type: "turns.loaded", turns: data.turns });
+        const { turns } = await http("GET", "/api/turns?limit=500", TurnLogResponse);
+        dispatch({ type: "turns.loaded", turns });
         return null;
       } catch (error) {
         return toUiError(error);
@@ -219,8 +222,8 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
 
     async loadChanges(): Promise<UiError | null> {
       try {
-        const { data } = await http("GET", "/api/changes?limit=100", AgentChangesResponse);
-        dispatch({ type: "changes.loaded", changes: data.changes });
+        const { changes } = await http("GET", "/api/changes?limit=200", AgentChangesResponse);
+        dispatch({ type: "changes.loaded", changes });
         return null;
       } catch (error) {
         return toUiError(error);
@@ -228,18 +231,19 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
     },
 
     /** The tasks and timers it puts back arrive as live updates. */
-    async undoChange(id: string): Promise<void> {
+    async undoChange(id: string): Promise<UiError | null> {
       try {
-        const { data } = await http("POST", `/api/changes/${id}/undo`, AgentChange);
-        dispatch({ type: "message", message: { type: "agent.change", change: data } });
+        const change = await http("POST", `/api/changes/${id}/undo`, AgentChange);
+        dispatch({ type: "message", message: { type: "agent.change", change } });
+        return null;
       } catch (error) {
-        notify(toUiError(error));
+        return toUiError(error);
       }
     },
 
     async connectedAgents(): Promise<readonly ConnectedAgent[] | UiError> {
       try {
-        return (await http("GET", "/api/agents", ConnectedAgentsResponse)).data.agents;
+        return (await http("GET", "/api/agents", ConnectedAgentsResponse)).agents;
       } catch (error) {
         return toUiError(error);
       }
@@ -257,8 +261,8 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
 
   async function sessionRequest(path: string): Promise<UiError | null> {
     try {
-      const { data } = await http("POST", path, Session);
-      dispatch({ type: "message", message: { type: "session.updated", session: data } });
+      const session = await http("POST", path, Session);
+      dispatch({ type: "message", message: { type: "session.updated", session } });
       return null;
     } catch (error) {
       return toUiError(error);

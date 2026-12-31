@@ -1,19 +1,17 @@
-import type { ServerMessage } from "@vitask/protocol";
-
 import { initialState, reduce } from "./reducer.ts";
-import type { Action, State } from "./types.ts";
+import type { Action, LiveMessage, State } from "./types.ts";
 
 export type Store = {
   getState: () => State;
   dispatch: (action: Action) => void;
   subscribe: (listener: () => void) => () => void;
   /** Server messages after they were applied, for side effects such as toasts and sounds. */
-  onMessage: (listener: (message: ServerMessage) => void) => () => void;
+  onMessage: (listener: (message: LiveMessage) => void) => () => void;
 };
 
 export function createStore(state: State = initialState): Store {
   const listeners = new Set<() => void>();
-  const messageListeners = new Set<(message: ServerMessage) => void>();
+  const messageListeners = new Set<(message: LiveMessage) => void>();
   return {
     getState: () => state,
     dispatch(action) {

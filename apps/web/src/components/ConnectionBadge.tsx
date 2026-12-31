@@ -1,3 +1,5 @@
+import { RotateCw } from "lucide-react";
+
 import { useNow } from "../hooks/useNow.ts";
 import { useAppState, useClient } from "../state/client.tsx";
 import { cx } from "./ui.tsx";
@@ -8,14 +10,9 @@ export function ConnectionBadge() {
   const { socket } = useClient();
   const now = useNow(1000);
 
-  const label =
-    connection.status === "open"
-      ? "live"
-      : connection.status === "connecting"
-        ? "connecting"
-        : connection.status === "offline"
-          ? "offline"
-          : `reconnecting${connection.retryAt > now ? ` ${Math.ceil((connection.retryAt - now) / 1000)}s` : "…"}`;
+  const reconnecting = connection.status === "reconnecting";
+  const label = connection.status === "open" ? "live" : connection.status;
+  const seconds = reconnecting ? Math.ceil((connection.retryAt - now) / 1000) : 0;
   const tone =
     connection.status === "open"
       ? "bg-vitask-green"
@@ -24,11 +21,10 @@ export function ConnectionBadge() {
         : "bg-vitask-amber";
 
   return (
-    <span className="flex items-center gap-2" role="status">
+    <span className="font-vitask-mono text-vitask-text-tertiary flex items-center gap-2 text-[11px] tracking-[0.08em] uppercase">
       <span
-        className={cx(
-          "font-vitask-mono text-vitask-text-tertiary inline-flex items-center gap-2 text-[11px] tracking-[0.08em] uppercase",
-        )}
+        className="inline-flex items-center gap-2"
+        role="status"
         title={
           connection.status === "open"
             ? "Connected: changes arrive live"
@@ -36,16 +32,24 @@ export function ConnectionBadge() {
         }
       >
         <span aria-hidden="true" className={cx("inline-block size-1.5 rounded-full", tone)} />
-        {label}
+        <span className={cx(reconnecting && "max-sm:sr-only")}>{label}</span>
       </span>
-      {connection.status === "reconnecting" ? (
-        <button
-          className="text-vitask-accent text-[11px] underline-offset-2 hover:underline"
-          onClick={() => socket.retryNow()}
-          type="button"
-        >
-          retry now
-        </button>
+      {reconnecting ? (
+        <>
+          {/* Outside the status, which would be read out again every second. */}
+          <span aria-hidden="true" className="w-6 tabular-nums max-sm:hidden">
+            {seconds > 0 ? `${seconds}s` : "…"}
+          </span>
+          <button
+            aria-label="Retry now"
+            className="text-vitask-accent underline-offset-2 hover:underline max-sm:p-1.5"
+            onClick={() => socket.retryNow()}
+            type="button"
+          >
+            <span className="max-sm:hidden">retry now</span>
+            <RotateCw aria-hidden="true" className="sm:hidden" size={14} />
+          </button>
+        </>
       ) : null}
     </span>
   );

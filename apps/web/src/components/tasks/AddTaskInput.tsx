@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { describeError } from "../../lib/errors.ts";
 import type { UiError } from "../../state/types.ts";
@@ -21,21 +21,39 @@ export function AddTaskInput({
 }) {
   const [title, setTitle] = useState("");
   const [error, setError] = useState<UiError | null>(null);
+  /** What could not be saved while the user was already typing the next one. */
+  const [unsaved, setUnsaved] = useState<readonly { id: number; text: string }[]>([]);
   const [saving, setSaving] = useState(0);
+  const typed = useRef("");
+  const nextId = useRef(0);
   const errorId = useId();
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (title.trim() === "") return;
+  function type(text: string) {
+    typed.current = text;
+    setTitle(text);
+  }
+
+  async function add(text: string) {
     setSaving((count) => count + 1);
-    const text = title;
-    setTitle(""); // optimistic: the task shows at once, the field is ready for the next one
     const failure = await onAdd(text);
     setSaving((count) => count - 1);
-    if (failure) {
-      setTitle((typed) => (typed === "" ? text : typed)); // keep what was typed since
-      setError(failure);
-    }
+    if (!failure) return;
+    setError(failure);
+    if (typed.current === "") type(text);
+    else setUnsaved((list) => [...list, { id: nextId.current++, text }]);
+  }
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (title.trim() === "") return;
+    type(""); // optimistic: the task shows at once, the field is ready for the next one
+    void add(title);
+  }
+
+  function retry(id: number, text: string) {
+    setUnsaved((list) => list.filter((one) => one.id !== id));
+    setError(null);
+    void add(text);
   }
 
   return (
@@ -59,7 +77,7 @@ export function AddTaskInput({
             maxLength={200}
             onChange={(event) => {
               setError(null);
-              setTitle(event.target.value);
+              type(event.target.value);
             }}
             placeholder={placeholder}
             type="text"
@@ -82,6 +100,25 @@ export function AddTaskInput({
         <p className="text-vitask-coral px-1 text-[11px]" id={errorId} role="alert">
           {describeError(error)}
         </p>
+      ) : null}
+      {unsaved.length > 0 ? (
+        <ul aria-label="Not saved" className="flex flex-col gap-1">
+          {unsaved.map(({ id, text }) => (
+            <li className="flex items-center gap-2 px-1 text-xs" key={id}>
+              <span className="text-vitask-text-secondary min-w-0 flex-1 truncate">
+                Not saved: {text}
+              </span>
+              <button
+                aria-label={`Try again to add ${text}`}
+                className="text-vitask-accent underline-offset-2 hover:underline"
+                onClick={() => retry(id, text)}
+                type="button"
+              >
+                Try again
+              </button>
+            </li>
+          ))}
+        </ul>
       ) : null}
     </form>
   );

@@ -13,16 +13,17 @@ const DID: Record<AgentAction, string> = {
   "session.ended": "Ended the focus session",
 };
 const FIELD: Record<string, string> = {
+  enabled: "on or off",
   estimateMinutes: "estimate",
   intervalSeconds: "interval",
   label: "name",
 };
 
-/** What an agent did, as a line for the user: "Changed task: Report (title, estimate)". */
+/** What an agent did, as a line for the user: "Finished task: Report (title, estimate)". */
 export function describeChange({ action, title, fields }: AgentChange): string {
+  // The status is what the action says.
+  const others = fields.filter((field) => field !== "status");
   const changed =
-    action.endsWith(".updated") && fields.length > 0
-      ? ` (${fields.map((field) => FIELD[field] ?? field).join(", ")})`
-      : "";
+    others.length > 0 ? ` (${others.map((field) => FIELD[field] ?? field).join(", ")})` : "";
   return title === "" ? DID[action] : `${DID[action]}: ${title}${changed}`;
 }

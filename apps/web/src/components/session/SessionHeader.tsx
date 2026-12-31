@@ -2,7 +2,7 @@ import { Loader2, Play, Sparkle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { useNow } from "../../hooks/useNow.ts";
+import { useServerNow } from "../../hooks/useServerNow.ts";
 import { describeError } from "../../lib/errors.ts";
 import { clockTime } from "../../lib/format.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
@@ -18,7 +18,7 @@ export function SessionHeader() {
   const actions = useActions();
   const server = useAppState(selectServer);
   const ops = useAppState(selectOps);
-  const now = useNow(15_000);
+  const now = useServerNow(15_000);
   const [starting, setStarting] = useState(false);
   const [wrapUp, setWrapUp] = useState<{ stats: WrapUpStats; error: UiError | null } | null>(null);
 
@@ -27,8 +27,10 @@ export function SessionHeader() {
   const tasks = viewTasks({ server, ops });
   const open = tasks.filter((task) => task.status === "open" && task.parentId === null).length;
   const doneThisSession = session
-    ? tasks.filter((task) => task.completedAt !== null && task.completedAt >= session.startedAt)
-        .length
+    ? tasks.filter(
+        ({ completedAt: at }) =>
+          at !== null && at >= session.startedAt && at <= (session.endedAt ?? Infinity),
+      ).length
     : 0;
   const minutes = session
     ? Math.max(0, Math.floor(((session.endedAt ?? now) - session.startedAt) / 60_000))

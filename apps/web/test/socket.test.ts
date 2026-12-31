@@ -96,14 +96,15 @@ describe("LiveSocket", () => {
     sockets[0]!.receive(hello);
     sockets[0]!.receive({ type: "task.upserted", task: { id: "broken" } });
     expect(statuses()).toEqual(["connecting", "open"]);
-    expect(actions.filter((a) => a.type === "message")).toHaveLength(1);
+    expect(actions.filter((a) => a.type !== "connection")).toEqual([
+      { type: "snapshot", snapshot: snapshot(), receivedAt: 0 },
+    ]);
     expect(sockets[0]!.sent).toEqual([{ type: "resync" }]);
   });
 
-  it("reconnects with backoff and asks for a resync after a reconnect", () => {
+  it("reconnects with backoff", () => {
     live.start();
     sockets[0]!.open();
-    expect(sockets[0]!.sent).toEqual([]); // the first hello needs no resync
     sockets[0]!.close();
     expect(actions.at(-1)).toEqual({
       type: "connection",
@@ -117,7 +118,7 @@ describe("LiveSocket", () => {
     expect(actions.at(-1)).toMatchObject({ connection: { attempt: 2, retryAt: 1_500 } });
     clock.advance(1_000);
     sockets[2]!.open();
-    expect(sockets[2]!.sent).toEqual([{ type: "resync" }]);
+    expect(sockets[2]!.sent).toEqual([]); // the server sends a snapshot by itself
     expect(statuses().at(-1)).toBe("open");
   });
 

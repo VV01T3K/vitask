@@ -17,10 +17,21 @@ type TaskItemProps = {
   steps: Task[];
   hype: Hype | undefined;
   pending: (id: string) => boolean;
+  /** Tasks that are finished and play their check before they move. */
+  finishing: ReadonlySet<string>;
+  onComplete: (id: string) => void;
   now: number;
 };
 
-export function TaskItem({ task, steps, hype, pending, now }: TaskItemProps) {
+export function TaskItem({
+  task,
+  steps,
+  hype,
+  pending,
+  finishing,
+  onComplete,
+  now,
+}: TaskItemProps) {
   const [addingStep, setAddingStep] = useState(false);
   const actions = useActions();
   const isPending = pending(task.id);
@@ -35,15 +46,11 @@ export function TaskItem({ task, steps, hype, pending, now }: TaskItemProps) {
       {task.status === "done" ? (
         <DoneRow hype={hype} now={now} task={task} />
       ) : (
-        <div
-          className={cx(
-            "group hover:bg-vitask-elevated focus-within:bg-vitask-elevated relative flex min-h-11 items-center gap-3 rounded px-3 transition-colors",
-            task.id.startsWith("tmp-") && "animate-vitask-slide-in-top",
-          )}
-        >
+        <div className="group hover:bg-vitask-elevated focus-within:bg-vitask-elevated relative flex min-h-11 items-center gap-3 rounded px-3 transition-colors">
           <CompleteButton
+            finishing={finishing.has(task.id)}
             label={task.title}
-            onComplete={() => void actions.completeTask(task.id)}
+            onComplete={() => onComplete(task.id)}
           />
           <span className="text-vitask-text-primary min-w-0 flex-1 truncate text-sm">
             {task.title}
@@ -92,7 +99,13 @@ export function TaskItem({ task, steps, hype, pending, now }: TaskItemProps) {
           className="border-vitask-border mb-1 ml-[21px] flex flex-col border-l pl-3"
         >
           {steps.map((step) => (
-            <StepRow key={step.id} pending={pending(step.id)} step={step} />
+            <StepRow
+              finishing={finishing.has(step.id)}
+              key={step.id}
+              onComplete={() => onComplete(step.id)}
+              pending={pending(step.id)}
+              step={step}
+            />
           ))}
           {addingStep ? (
             <li className="py-1 pr-3">
@@ -113,22 +126,21 @@ export function TaskItem({ task, steps, hype, pending, now }: TaskItemProps) {
 
 function CompleteButton({
   label,
+  finishing,
   onComplete,
   small,
 }: {
   label: string;
+  finishing: boolean;
   onComplete: () => void;
   small?: boolean;
 }) {
-  const [completing, setCompleting] = useState(false);
   const { particles, burst } = useParticleBurst();
 
   function handle() {
-    if (completing) return;
-    setCompleting(true);
+    if (finishing) return;
     burst();
-    // Let the check and burst play before the row moves to "completed".
-    window.setTimeout(onComplete, 350);
+    onComplete();
   }
 
   return (
@@ -137,14 +149,14 @@ function CompleteButton({
       className={cx(
         "relative flex shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors",
         small ? "size-[14px]" : "size-[18px]",
-        completing
+        finishing
           ? "border-vitask-green bg-vitask-green animate-vitask-bounce"
           : "border-vitask-text-tertiary group-hover:border-vitask-text-secondary bg-transparent",
       )}
       onClick={handle}
       type="button"
     >
-      {completing ? (
+      {finishing ? (
         <span className="text-vitask-bg text-[10px] leading-none font-bold">✓</span>
       ) : (
         <span className="bg-vitask-text-tertiary block size-2 rounded-full opacity-0 transition-opacity group-hover:opacity-100" />
@@ -240,24 +252,25 @@ function DoneRow({ task, hype, now }: { task: Task; hype: Hype | undefined; now:
   );
 }
 
-function StepRow({ step, pending }: { step: Task; pending: boolean }) {
+function StepRow({
+  step,
+  pending,
+  finishing,
+  onComplete,
+}: {
+  step: Task;
+  pending: boolean;
+  finishing: boolean;
+  onComplete: () => void;
+}) {
   const actions = useActions();
   const done = step.status === "done";
   return (
-    <li
-      className={cx(
-        "group flex min-h-8 items-center gap-2.5 rounded pr-1 pl-1",
-        step.id.startsWith("tmp-") && "opacity-70",
-      )}
-    >
+    <li className="group flex min-h-8 items-center gap-2.5 rounded pr-1 pl-1">
       {done ? (
         <ReopenButton label={step.title} onReopen={() => void actions.reopenTask(step.id)} small />
       ) : (
-        <CompleteButton
-          label={step.title}
-          onComplete={() => void actions.completeTask(step.id)}
-          small
-        />
+        <CompleteButton finishing={finishing} label={step.title} onComplete={onComplete} small />
       )}
       <span
         className={cx(

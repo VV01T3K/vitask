@@ -24,7 +24,6 @@
   --animate-vitask-alarm-ring: vitaskAlarmRing 1.2s ease-in-out infinite;
   --animate-vitask-blink: vitaskBlink 1s steps(2) infinite;
   --animate-vitask-bounce: vitaskBounce 0.32s ease-out;
-  --animate-vitask-slide-in-top: vitaskSlideInTop 0.3s ease-out;
 }
 
 :root {
@@ -112,17 +111,6 @@
   }
   100% {
     transform: scale(1);
-  }
-}
-
-@keyframes vitaskSlideInTop {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -253,7 +241,14 @@
     animation: vitaskAlarmRing 1.2s ease-in-out infinite;
   }
 
-  .vitask-modal-backdrop {
+  .vitask-modal {
+    overscroll-behavior: contain; /* scrolling in it, or over the backdrop, does not scroll the page */
+  }
+
+  .vitask-modal::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: var(--vitask-backdrop);
     animation: vitaskFadeIn 0.18s ease-out;
   }
 

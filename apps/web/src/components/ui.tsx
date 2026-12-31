@@ -1,5 +1,5 @@
 import { Sparkle, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 
 export function cx(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -57,49 +57,61 @@ export function ErrorText({ children }: { children: ReactNode }) {
   );
 }
 
-const FOCUSABLE =
-  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+/** Without `closedby` (Safari), a click outside is told by where the pointer goes down and up again. */
+const CLOSED_BY =
+  typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
+const isOutside = ({ currentTarget, clientX: x, clientY: y }: React.PointerEvent) => {
+  const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
+  return x < left || x > right || y < top || y > bottom;
+};
 
-/** Keeps Tab inside `container`, closes on Escape and gives focus back to the opener on unmount. */
-export function useDialogFocus(onClose: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const container = ref.current;
-    if (container && !container.contains(document.activeElement)) {
-      (
-        container.querySelector<HTMLElement>("[autofocus]") ??
-        container.querySelector<HTMLElement>(FOCUSABLE)
-      )?.focus();
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        close.current();
-        return;
-      }
-      if (event.key !== "Tab" || !container) return;
-      const items = [...container.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      if (items.length === 0) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      opener?.focus?.();
-    };
+/** The `ref` of the field that a modal opens with. React's `autoFocus` runs before the modal is open. */
+export const focusFirst = (element: HTMLElement | null) => element?.setAttribute("autofocus", "");
+
+/**
+ * A modal, open while it is mounted. The browser keeps the focus inside, gives it back afterwards and closes the modal
+ * on Escape or a click outside. `className` places it; it needs a heading with the id `titleId`.
+ */
+export function Modal({
+  titleId,
+  onClose,
+  className,
+  children,
+}: {
+  titleId: string;
+  onClose: () => void;
+  className: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const pressedOutside = useRef(false);
+  // Before the browser removes the element, which would not give the focus back.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
   }, []);
-  return ref;
+  return (
+    <dialog
+      aria-labelledby={titleId}
+      className={cx(
+        "vitask-modal bg-vitask-surface border-vitask-border-bright text-vitask-text-primary shadow-[0_20px_60px_rgba(0,0,0,0.5)]",
+        className,
+      )}
+      // The event comes later, when a strict-mode remount has opened it again.
+      onClose={(event) => !event.currentTarget.open && onClose()}
+      onPointerDown={(event) => {
+        pressedOutside.current = isOutside(event);
+      }}
+      onPointerUp={(event) => {
+        if (!CLOSED_BY && pressedOutside.current && isOutside(event)) onClose();
+      }}
+      ref={ref}
+      {...{ closedby: "any" }}
+    >
+      {children}
+    </dialog>
+  );
 }
 
 export function ModalHeader({
@@ -138,26 +150,18 @@ export function Drawer({
   className: string;
   children: ReactNode;
 }) {
-  const dialog = useDialogFocus(onClose);
   const titleId = useId();
   return (
-    <div
-      className="vitask-modal-backdrop fixed inset-0 z-[100] flex justify-end bg-[var(--vitask-backdrop)]"
-      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    <Modal
+      className={cx(
+        "vitask-drawer-in my-0 mr-0 ml-auto h-dvh max-h-none w-full flex-col border-l open:flex",
+        className,
+      )}
+      onClose={onClose}
+      titleId={titleId}
     >
-      <div
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={cx(
-          "vitask-drawer-in bg-vitask-surface border-vitask-border-bright flex h-full w-full flex-col border-l shadow-[0_20px_60px_rgba(0,0,0,0.5)]",
-          className,
-        )}
-        ref={dialog}
-        role="dialog"
-      >
-        <ModalHeader id={titleId} onClose={onClose} title={title} />
-        {children}
-      </div>
-    </div>
+      <ModalHeader id={titleId} onClose={onClose} title={title} />
+      {children}
+    </Modal>
   );
 }

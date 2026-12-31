@@ -25,6 +25,7 @@ import {
   TimerInterval,
   TimerLabel,
   TimerPurpose,
+  Timestamp,
   TurnLogEntry,
 } from "./domain.ts";
 import { failure } from "./errors.ts";
@@ -84,6 +85,8 @@ export type UpdateTimerBody = typeof UpdateTimerBody.Type;
 
 export const Snapshot = Schema.Struct({
   protocol: Schema.Literal(PROTOCOL_VERSION),
+  /** The server's clock when it took this, to count down to its times on a computer whose own clock is off. */
+  now: Timestamp,
   tasks: Schema.Array(Task),
   timers: Schema.Array(CareTimer),
   session: Schema.NullOr(Session),

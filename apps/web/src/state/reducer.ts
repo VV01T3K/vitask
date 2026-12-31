@@ -1,6 +1,6 @@
-import type { ServerEvent, Snapshot } from "@vitask/protocol";
+import { type ServerEvent, type Session, SessionStatus, type Snapshot } from "@vitask/protocol";
 
-import type { Action, OpResult, State } from "./types.ts";
+import type { Action, Op, OpResult, State } from "./types.ts";
 
 export const initialState: State = {
   connection: { status: "connecting" },
@@ -14,7 +14,7 @@ export const initialState: State = {
   firing: {},
 };
 
-const TURNS_KEPT = 200;
+const TURNS_KEPT = 500;
 const CHANGES_KEPT = 200;
 const HYPES_KEPT = 20;
 
@@ -50,6 +50,14 @@ function mergeLog<T extends WithId & { at: number }>(
     .slice(0, kept);
 }
 
+/** Whether a copy of a session is out of date: an answer can arrive after a live update of what came next. */
+function isOutdated(session: Session, current: Session): boolean {
+  const { literals } = SessionStatus;
+  return session.id === current.id
+    ? literals.indexOf(session.status) < literals.indexOf(current.status)
+    : session.startedAt < current.startedAt;
+}
+
 function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
   switch (event.type) {
     case "task.upserted":
@@ -65,6 +73,7 @@ function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
     case "timer.deleted":
       return { ...server, timers: remove(server.timers, event.id) };
     case "session.updated": {
+      if (server.session && isOutdated(event.session, server.session)) return server;
       const sameSession = server.session?.id === event.session.id;
       return { ...server, session: event.session, nudges: sameSession ? server.nudges : [] };
     }
@@ -72,7 +81,7 @@ function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
       return { ...server, nudges: upsert(server.nudges, event.nudge) };
     case "hype": {
       const others = server.hypes.filter((hype) => hype.taskId !== event.hype.taskId);
-      return { ...server, hypes: [event.hype, ...others].slice(0, HYPES_KEPT) };
+      return { ...server, hypes: [...others, event.hype].slice(-HYPES_KEPT) };
     }
     case "budget.updated":
       return { ...server, budget: event.budget };
@@ -82,7 +91,12 @@ function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
   }
 }
 
-function commit(server: Snapshot, result: OpResult): Snapshot {
+function commit(server: Snapshot, op: Op | undefined, result: OpResult): Snapshot {
+  // What was deleted while the answer was on its way stays deleted.
+  if (op?.kind === "task.patch" && !server.tasks.some((task) => task.id === op.taskId))
+    return server;
+  if (op?.kind === "timer.patch" && !server.timers.some((timer) => timer.id === op.timerId))
+    return server;
   if ("task" in result) return applyEvent(server, { type: "task.upserted", task: result.task });
   if ("timer" in result) return applyEvent(server, { type: "timer.upserted", timer: result.timer });
   if ("deletedTaskId" in result)
@@ -96,13 +110,17 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
   return rest;
 }
 
-function onSnapshot(state: State, snapshot: Snapshot): State {
-  const timerIds = new Set(snapshot.timers.map((timer) => timer.id));
-  const sessionActive = snapshot.session?.status === "active";
-  const firing = Object.fromEntries(
-    Object.entries(state.firing).filter(([timerId]) => sessionActive && timerIds.has(timerId)),
+/** The state with another server state. A nudge waits for the user only while its timer runs in its session. */
+function withServer(state: State, server: Snapshot): State {
+  const { session, timers } = server;
+  const waiting = Object.entries(state.firing).filter(
+    ([timerId, nudge]) =>
+      session?.status === "active" &&
+      session.id === nudge.sessionId &&
+      timers.some((timer) => timer.id === timerId && timer.enabled),
   );
-  return { ...state, server: snapshot, firing };
+  const changed = waiting.length < Object.keys(state.firing).length;
+  return { ...state, server, firing: changed ? Object.fromEntries(waiting) : state.firing };
 }
 
 function onEvent(state: State, event: ServerEvent): State {
@@ -113,20 +131,9 @@ function onEvent(state: State, event: ServerEvent): State {
   if (event.type === "agent.change")
     return { ...state, changes: mergeLog(state.changes, [event.change], CHANGES_KEPT) };
   if (!state.server) return state; // the coming hello covers it
-  const server = applyEvent(state.server, event);
-  let next: State = { ...state, server };
-  switch (event.type) {
-    case "nudge":
-      next = { ...next, firing: { ...next.firing, [event.nudge.timerId]: event.nudge } };
-      break;
-    case "timer.deleted":
-      next = { ...next, firing: withoutKey(next.firing, event.id) };
-      break;
-    case "session.updated":
-      if (event.session.status !== "active") next = { ...next, firing: {} };
-      break;
-  }
-  return next;
+  const firing =
+    event.type === "nudge" ? { ...state.firing, [event.nudge.timerId]: event.nudge } : state.firing;
+  return withServer({ ...state, firing }, applyEvent(state.server, event));
 }
 
 export function reduce(state: State, action: Action): State {
@@ -135,23 +142,21 @@ export function reduce(state: State, action: Action): State {
       return { ...state, connection: action.connection };
     case "snapshot":
       return {
-        ...onSnapshot(state, action.snapshot),
-        clockOffsetMs: action.clockOffsetMs ?? state.clockOffsetMs,
+        ...withServer(state, action.snapshot),
+        clockOffsetMs: action.snapshot.now - action.receivedAt,
       };
     case "message": {
       const { message } = action;
-      if (message.type === "hello") return onSnapshot(state, message.snapshot);
       if (message.type === "error" || message.type === "pong") return state;
       return onEvent(state, message);
     }
     case "op.begin":
       return { ...state, ops: [...state.ops, action.op] };
-    case "op.commit":
-      return {
-        ...state,
-        ops: remove(state.ops, action.opId),
-        server: state.server ? commit(state.server, action.result) : state.server,
-      };
+    case "op.commit": {
+      const op = state.ops.find((one) => one.id === action.opId);
+      const next = { ...state, ops: remove(state.ops, action.opId) };
+      return state.server ? withServer(next, commit(state.server, op, action.result)) : next;
+    }
     case "op.rollback":
       return { ...state, ops: remove(state.ops, action.opId) };
     case "turns.loaded":
@@ -160,12 +165,18 @@ export function reduce(state: State, action: Action): State {
         turns: mergeLog(state.turns, action.turns, TURNS_KEPT),
         turnsLoaded: true,
       };
-    case "changes.loaded":
+    case "changes.loaded": {
+      // The list can be older than what arrived live, and nothing is undone twice.
+      const undone = new Map(
+        state.changes.flatMap((one) => (one.undoneAt === null ? [] : [[one.id, one] as const])),
+      );
+      const changes = action.changes.map((one) => undone.get(one.id) ?? one);
       return {
         ...state,
-        changes: mergeLog(state.changes, action.changes, CHANGES_KEPT),
+        changes: mergeLog(state.changes, changes, CHANGES_KEPT),
         changesLoaded: true,
       };
+    }
     case "nudge.dismiss":
       return { ...state, firing: withoutKey(state.firing, action.timerId) };
   }

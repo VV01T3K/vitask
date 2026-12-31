@@ -1,10 +1,11 @@
 import type { TurnLogEntry } from "@vitask/protocol";
-import { useEffect, useState } from "react";
 
+import { useLiveLoad } from "../hooks/useLiveLoad.ts";
+import { useServerNow } from "../hooks/useServerNow.ts";
 import { describeError } from "../lib/errors.ts";
 import { clockTime } from "../lib/format.ts";
-import { useActions, useAppState } from "../state/client.tsx";
-import type { State, UiError } from "../state/types.ts";
+import { useAppState } from "../state/client.tsx";
+import type { State } from "../state/types.ts";
 import { cx, Drawer, ErrorText } from "./ui.tsx";
 
 const selectTurns = (state: State) => state.turns;
@@ -25,18 +26,14 @@ function money(usd: number | null): string {
 
 /** Every model request the coach made: what triggered it, what it cost, how it ended. */
 export function ActivityDrawer({ onClose }: { onClose: () => void }) {
-  const actions = useActions();
   const turns = useAppState(selectTurns);
   const loaded = useAppState(selectLoaded);
   const budget = useAppState(selectBudget);
-  const [error, setError] = useState<UiError | null>(null);
+  const error = useLiveLoad("loadTurns");
 
-  useEffect(() => {
-    void actions.loadTurns().then(setError);
-  }, [actions]);
-
-  const dayStart = new Date().setUTCHours(0, 0, 0, 0);
-  const today = turns.filter((turn) => turn.at >= dayStart);
+  const dayStart = new Date(useServerNow(60_000)).setUTCHours(0, 0, 0, 0);
+  // Without a budget left, nothing was requested.
+  const today = turns.filter((turn) => turn.at >= dayStart && turn.outcome !== "budget_exhausted");
   const cost = today.reduce((sum, turn) => sum + (turn.costUsd ?? 0), 0);
   const used = budget ? budget.tokensUsedToday / Math.max(1, budget.dailyTokenLimit) : 0;
 

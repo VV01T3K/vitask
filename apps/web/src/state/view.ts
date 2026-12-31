@@ -1,6 +1,6 @@
 import type { CareTimer, Task } from "@vitask/protocol";
 
-import type { State } from "./types.ts";
+import type { Op, State } from "./types.ts";
 
 /** The parts of the state the views read. */
 export type ViewSource = Pick<State, "server" | "ops">;
@@ -35,13 +35,14 @@ export function viewTimers(state: ViewSource): readonly CareTimer[] {
   return timers;
 }
 
+/** The id of the task or timer that an action is about. */
+export function opTarget(op: Op): string {
+  if (op.kind === "task.create") return op.task.id;
+  return "taskId" in op ? op.taskId : op.timerId;
+}
+
 export function isPendingOp(state: ViewSource, id: string): boolean {
-  return state.ops.some(
-    (op) =>
-      (op.kind === "task.create" && op.task.id === id) ||
-      ("taskId" in op && op.taskId === id) ||
-      ("timerId" in op && op.timerId === id),
-  );
+  return state.ops.some((op) => opTarget(op) === id);
 }
 
 export type TaskTree = { task: Task; steps: Task[] };
