@@ -10,6 +10,7 @@ import {
   Nudge,
   Session,
   Task,
+  TaskSize,
   TurnLogEntry,
 } from "./domain.ts";
 import { ApiError } from "./errors.ts";
@@ -34,6 +35,7 @@ const events = [
   message("nudge", { nudge: Nudge }),
   message("nudge.dismissed", { nudge: Nudge }),
   message("hype", { hype: Hype }),
+  message("task.sized", { size: TaskSize }),
   /** An agent changed something, or the user undid it; comes after the events of the change itself. */
   message("agent.change", { change: AgentChange }),
   message("turn.logged", { turn: TurnLogEntry }),

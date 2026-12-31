@@ -1,4 +1,10 @@
-import { type ServerEvent, type Session, SessionStatus, type Snapshot } from "@vitask/protocol";
+import {
+  type ServerEvent,
+  type Session,
+  SessionStatus,
+  type Snapshot,
+  type Task,
+} from "@vitask/protocol";
 
 import type { Action, Op, OpResult, State } from "./types.ts";
 
@@ -58,10 +64,22 @@ function isOutdated(session: Session, current: Session): boolean {
     : session.startedAt < current.startedAt;
 }
 
+/** The coach's guess is about the title, and only for as long as there is no estimate. */
+const keepsSize = ({ tasks }: Snapshot, { id, title, estimateMinutes }: Task) =>
+  estimateMinutes === null && tasks.every((task) => task.id !== id || task.title === title);
+const unsized = ({ sizes }: Snapshot, taskId: string) =>
+  sizes.filter((size) => size.taskId !== taskId);
+
 function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
   switch (event.type) {
     case "task.upserted":
-      return { ...server, tasks: upsertVersioned(server.tasks, event.task) };
+      return {
+        ...server,
+        tasks: upsertVersioned(server.tasks, event.task),
+        sizes: keepsSize(server, event.task) ? server.sizes : unsized(server, event.task.id),
+      };
+    case "task.sized":
+      return { ...server, sizes: [...unsized(server, event.size.taskId), event.size] };
     case "task.deleted":
       // Steps go with their task.
       return {

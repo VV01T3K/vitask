@@ -136,6 +136,14 @@ const MIGRATIONS = {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`ALTER TABLE nudges ADD COLUMN dismissedAt INTEGER`;
   }),
+  "0004_sizes": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE sizes (
+      taskId TEXT PRIMARY KEY,
+      minutes INTEGER,
+      createdAt INTEGER NOT NULL
+    )`;
+  }),
 };
 
 export const migrate = Migrator.make({})({

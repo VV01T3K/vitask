@@ -34,7 +34,18 @@ if (!target) {
     });
   host = await createHost("alchemy", {
     MIN_TIMER_INTERVAL_SECONDS: "2",
-    ...(groq ? { GROQ_API_KEY: "not-a-key", GROQ_BASE_URL: groq.url } : {}),
+    ...(groq
+      ? {
+          GROQ_API_KEY: "not-a-key",
+          GROQ_BASE_URL: groq.url,
+          AI_DECIDER: JSON.stringify({
+            name: "stand-in",
+            url: groq.url,
+            key: "not-a-key",
+            model: "any",
+          }),
+        }
+      : {}),
   });
 }
 const base = target ?? host.base;
@@ -134,6 +145,18 @@ try {
       await page.getByRole("button", { name: `Mark ${title} complete` }).waitFor();
     await page.unroute("**/api/tasks");
   });
+
+  // A real decision model may not be set, or not be sure.
+  if (groq)
+    await step("the coach suggests how long a task takes", async () => {
+      const suggestion = page.getByRole("button", { name: /^Estimate Prepare the demo at/ });
+      await suggestion.waitFor({ timeout: 10_000 });
+      await page.screenshot({ path: join(shots, "task-size.png") });
+      await suggestion.click();
+      await suggestion.waitFor({ state: "detached" });
+      const estimate = page.getByRole("combobox", { name: "Estimate for Prepare the demo" });
+      if ((await estimate.inputValue()) !== "30") throw new Error(await estimate.inputValue());
+    });
 
   await step("what could not be saved is not lost", async () => {
     const errors = consoleErrors.length;

@@ -24,8 +24,10 @@ import * as Layer from "effect/Layer";
 
 import { Agent, changedFields, type Image, type StoredChange, toAgentChange } from "./changes.ts";
 import { Settings } from "./config.ts";
+import { Decisions } from "./decider.ts";
 import { Alarm, Events } from "./host.ts";
 import { newId } from "./ids.ts";
+import { Meter } from "./meter.ts";
 import {
   HYPE_SYSTEM,
   hypePrompt,
@@ -34,6 +36,7 @@ import {
   WRAPUP_SYSTEM,
   wrapUpPrompt,
 } from "./prompts.ts";
+import { sizeQuestion, suggestedMinutes } from "./size.ts";
 import { Store } from "./store.ts";
 import { Writer } from "./writer.ts";
 
@@ -60,6 +63,8 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
   make: Effect.gen(function* () {
     const store = yield* Store;
     const writer = yield* Writer;
+    const meter = yield* Meter;
+    const decider = yield* Decisions;
     const events = yield* Events;
     const alarm = yield* Alarm;
     const settings = yield* Settings;
@@ -172,12 +177,42 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       if (ended) yield* events.publish({ type: "session.updated", session: ended });
     });
 
+    /** Guesses how long a task takes. A guess that fails or is not sure is dropped: it is only an offer. */
+    const sizeTask = Effect.fn("Coach.sizeTask")(function* (taskId: string) {
+      const task = yield* store.task(taskId);
+      const minutes = task && (yield* guessMinutes(task));
+      const size = yield* transaction(
+        // Undefined when the user set an estimate, renamed or deleted the task meanwhile.
+        minutes
+          ? store.writeSize({ taskId, minutes })
+          : Effect.as(store.deleteSize(taskId), undefined),
+      );
+      if (size) yield* events.publish({ type: "task.sized", size });
+    });
+
+    const guessMinutes = Effect.fnUntraced(function* (task: Task) {
+      if (!decider) return null;
+      const partOf = task.parentId === null ? undefined : yield* store.task(task.parentId);
+      const { state, questions } = sizeQuestion(task, partOf);
+      const decision = yield* meter.spend({
+        trigger: "size",
+        runId: `size:${task.id}`,
+        model: decider,
+        // In the worst case every character is a token.
+        most: JSON.stringify({ state, questions }).length,
+        ask: decider.decide(state, questions),
+      });
+      return typeof decision === "string" ? null : suggestedMinutes(decision.answers);
+    });
+
     /** Everything that is due at `now`. */
     const dueJobs = Effect.fnUntraced(function* (now: number) {
       const jobs: Job[] = (yield* store.unwrittenHypes).map((hype) => ({
         key: `hype:${hype.taskId}`,
         run: writeHype(hype),
       }));
+      for (const { taskId } of yield* store.undecidedSizes)
+        jobs.push({ key: `size:${taskId}`, run: sizeTask(taskId) });
       const session = yield* store.openSession;
       if (session?.status === "wrapping_up")
         jobs.push({ key: `wrapup:${session.id}`, run: wrapUp(session) });
@@ -406,6 +441,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       } satisfies Task;
     });
 
+    /** The coach guesses how long a new task takes, unless its estimate is given. */
     const createTask = Effect.fn("Coach.createTask")(function* (input: CreateTaskBody) {
       const { task, isNew, noted } = yield* transaction(
         Effect.gen(function* () {
@@ -414,6 +450,8 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
           if (existing) return { task: existing, isNew: false };
           const created = yield* newTask(tasks, input);
           yield* store.insertTask(created);
+          if (decider && created.estimateMinutes === null)
+            yield* store.claimSize(created.id, created.createdAt);
           const change = yield* note("task.created", created.title, {
             tasks: [{ before: null, after: created }],
           });
@@ -422,6 +460,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       );
       if (isNew) yield* events.publish({ type: "task.upserted", task });
       yield* publishNote(noted);
+      yield* kick;
       return task;
     });
 
@@ -473,6 +512,8 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
             updatedAt: now,
           });
           if (!updated) return yield* noTask(id);
+          if (updated.estimateMinutes !== null || completing || updated.title !== before.title)
+            yield* store.deleteSize(id);
           const hype = completing
             ? yield* store.claimHype({
                 taskId: id,
@@ -767,7 +808,8 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         session,
         nudges: session ? yield* store.nudges(session.id) : [],
         hypes: yield* store.hypes(20),
-        budget: yield* writer.budget,
+        sizes: yield* store.sizes,
+        budget: yield* meter.budget,
       };
     });
 
@@ -805,6 +847,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
   /** The coach on any SQLite `SqlClient`; the host adds the model, the alarm and the event sink. */
   static readonly layer = Layer.effect(Coach, Coach.make).pipe(
     Layer.provide(Writer.layer),
+    Layer.provide(Meter.layer),
     Layer.provideMerge(Store.layer),
   );
 }

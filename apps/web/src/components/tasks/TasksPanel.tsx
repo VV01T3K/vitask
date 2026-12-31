@@ -32,6 +32,7 @@ export function TasksPanel() {
     [state, finishing],
   );
   const hypes = server?.hypes ?? [];
+  const suggested = (id: string) => server?.sizes.find((size) => size.taskId === id)?.minutes;
   const pending = (id: string) => isPendingOp(state, id);
   const complete = (id: string) => {
     void actions.completeTask(id);
@@ -75,6 +76,7 @@ export function TasksPanel() {
             onComplete={complete}
             pending={pending}
             steps={steps}
+            suggested={suggested}
             task={task}
           />
         ))}
@@ -98,6 +100,7 @@ export function TasksPanel() {
             onComplete={complete}
             pending={pending}
             steps={steps}
+            suggested={suggested}
             task={task}
           />
         ))}

@@ -23,6 +23,7 @@
       "BETTER_AUTH_SECRET",
       "COOKIE_SECRET",
       "AI_PROVIDERS",
+      "AI_DECIDER",
       "GROQ_API_KEY",
       "COACH_MODEL",
       "DAILY_TOKEN_BUDGET",

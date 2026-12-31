@@ -4,6 +4,7 @@ import {
   Nudge,
   Session,
   Task,
+  TaskSize,
   type TextSource,
   TurnLogEntry,
 } from "@vitask/protocol";
@@ -90,7 +91,11 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         first(Task, sql`UPDATE tasks SET ${set(changes)} WHERE id = ${id} RETURNING *`),
       /** Deletes the task and its steps; returns what it removed. */
       deleteTask: (id: string) =>
-        rows(Task, sql`DELETE FROM tasks WHERE id = ${id} OR parentId = ${id} RETURNING *`),
+        rows(Task, sql`DELETE FROM tasks WHERE id = ${id} OR parentId = ${id} RETURNING *`).pipe(
+          Effect.tap(
+            Effect.orDie(sql`DELETE FROM sizes WHERE taskId NOT IN (SELECT id FROM tasks)`),
+          ),
+        ),
 
       timers: rows(TimerRow, sql`SELECT * FROM timers ORDER BY createdAt, id`),
       timer: (id: string) => first(TimerRow, sql`SELECT * FROM timers WHERE id = ${id}`),
@@ -164,14 +169,32 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
           sql`UPDATE hypes SET ${set({ message, source })} WHERE taskId = ${taskId} RETURNING *`,
         ),
 
+      /** Records that a task gets a guess at its size. */
+      claimSize: (taskId: string, createdAt: number) =>
+        insert("sizes", { taskId, minutes: null, createdAt }),
+      undecidedSizes: rows(
+        Schema.Struct({ taskId: Schema.String }),
+        sql`SELECT taskId FROM sizes WHERE minutes IS NULL`,
+      ),
+      writeSize: ({ taskId, minutes }: TaskSize) =>
+        first(
+          TaskSize,
+          sql`UPDATE sizes SET ${set({ minutes })} WHERE taskId = ${taskId} RETURNING taskId, minutes`,
+        ),
+      /** Drops the guess, or the plan to make one. */
+      deleteSize: (taskId: string) =>
+        sql`DELETE FROM sizes WHERE taskId = ${taskId}`.pipe(Effect.orDie, Effect.asVoid),
+      sizes: rows(TaskSize, sql`SELECT taskId, minutes FROM sizes WHERE minutes IS NOT NULL`),
+
       /**
-       * When the coach next has something to do, or null: an unwritten hype, a session to wrap up or to stop, a timer to
+       * When the coach next has something to do, or null: an unwritten hype, a task to size, a session to wrap up or to stop, a timer to
        * fire (those only have a time while a session is active).
        */
       nextDue: first(
         Schema.Struct({ at: Schema.NullOr(Schema.Finite) }),
         sql`SELECT MIN(at) AS at FROM (
           SELECT createdAt AS at FROM hypes WHERE message IS NULL
+          UNION ALL SELECT createdAt FROM sizes WHERE minutes IS NULL
           UNION ALL SELECT endedAt FROM sessions WHERE status = 'wrapping_up'
           UNION ALL SELECT maxEndsAt FROM sessions WHERE status = 'active'
           UNION ALL SELECT nextFireAt FROM timers)`,

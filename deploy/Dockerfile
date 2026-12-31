@@ -17,6 +17,6 @@ COPY --from=build /app/apps/worker/public /app/public
 COPY --from=build --chown=65532:65532 /data /data
 VOLUME /data
 # Optional settings; empty means the default (apps/worker/src/env.ts).
-ENV AI_PROVIDERS="" GROQ_API_KEY="" COACH_MODEL="" DAILY_TOKEN_BUDGET="" SHARED_DAILY_TOKEN_BUDGET="" MAX_SESSION_MINUTES="" MIN_TIMER_INTERVAL_SECONDS="" ANONYMOUS_WORKSPACE_DAYS=""
+ENV AI_PROVIDERS="" AI_DECIDER="" GROQ_API_KEY="" COACH_MODEL="" DAILY_TOKEN_BUDGET="" SHARED_DAILY_TOKEN_BUDGET="" MAX_SESSION_MINUTES="" MIN_TIMER_INTERVAL_SECONDS="" ANONYMOUS_WORKSPACE_DAYS=""
 # D1 and static assets are still behind --experimental in workerd.
 CMD ["--experimental", "--data-dir=/data"]

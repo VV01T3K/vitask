@@ -1,5 +1,14 @@
 import * as SqliteClient from "@effect/sql-sqlite-do/SqliteClient";
-import { Agent, Alarm, Coach, Events, layerModel, Settings, SharedBudget } from "@vitask/coach";
+import {
+  Agent,
+  Alarm,
+  Coach,
+  Decisions,
+  Events,
+  layerModel,
+  Settings,
+  SharedBudget,
+} from "@vitask/coach";
 import {
   ClientMessage,
   invalidInput,
@@ -73,7 +82,7 @@ export class WorkspaceObject extends DurableObject<Env> {
   /** The coach on this object's database, which it opens, or makes, when it is first used. */
   #open(): OpenCoach {
     const { storage } = this.ctx;
-    const { settings, shared, models } = this.#settings;
+    const { settings, shared, models, decider } = this.#settings;
     const host = Layer.mergeAll(
       SqliteClient.layer({ db: storage.sql, storage }),
       Layer.succeed(Alarm, {
@@ -86,6 +95,7 @@ export class WorkspaceObject extends DurableObject<Env> {
       Layer.succeed(Events, { publish: (event) => Effect.sync(() => this.#broadcast(event)) }),
       Layer.succeed(Settings, settings),
       Layer.succeed(SharedBudget, shared),
+      Layer.succeed(Decisions, decider),
       layerModel(...models),
     );
     const coach = Coach.layer.pipe(Layer.provide(host));

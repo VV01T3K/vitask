@@ -16,6 +16,8 @@ type TaskItemProps = {
   task: Task;
   steps: Task[];
   hype: Hype | undefined;
+  /** The minutes the coach suggests for a task. */
+  suggested: (id: string) => number | undefined;
   pending: (id: string) => boolean;
   /** Tasks that are finished and play their check before they move. */
   finishing: ReadonlySet<string>;
@@ -27,6 +29,7 @@ export function TaskItem({
   task,
   steps,
   hype,
+  suggested,
   pending,
   finishing,
   onComplete,
@@ -70,6 +73,7 @@ export function TaskItem({
             disabled={isPending}
             label={task.title}
             onChange={(minutes) => void actions.setEstimate(task.id, minutes)}
+            suggested={suggested(task.id)}
             value={task.estimateMinutes}
           />
           <button
@@ -108,6 +112,7 @@ export function TaskItem({
               onComplete={() => onComplete(step.id)}
               pending={pending(step.id)}
               step={step}
+              suggested={suggested(step.id)}
             />
           ))}
           {addingStep ? (
@@ -304,11 +309,13 @@ function DoneRow({
 
 function StepRow({
   step,
+  suggested,
   pending,
   finishing,
   onComplete,
 }: {
   step: Task;
+  suggested: number | undefined;
   pending: boolean;
   finishing: boolean;
   onComplete: () => void;
@@ -342,6 +349,7 @@ function StepRow({
             disabled={pending}
             label={step.title}
             onChange={(minutes) => void actions.setEstimate(step.id, minutes)}
+            suggested={suggested}
             value={step.estimateMinutes}
           />
         ) : null}

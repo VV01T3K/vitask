@@ -62,6 +62,7 @@ export default Alchemy.Stack(
         BETTER_AUTH_SECRET: authSecret,
         COOKIE_SECRET: cookieSecret,
         AI_PROVIDERS: optionalSecret("AI_PROVIDERS"),
+        AI_DECIDER: optionalSecret("AI_DECIDER"),
         GROQ_API_KEY: optionalSecret("GROQ_API_KEY"),
         GROQ_BASE_URL: optional("GROQ_BASE_URL"),
         COACH_MODEL: optional("COACH_MODEL"),

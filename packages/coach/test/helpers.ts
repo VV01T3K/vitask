@@ -9,6 +9,8 @@ import {
   Alarm,
   Coach,
   type CoachSettings,
+  type Decider,
+  Decisions,
   DEFAULT_SETTINGS,
   Events,
   type LanguageModel,
@@ -51,6 +53,7 @@ type Options = {
   readonly shared?: typeof SharedBudget.Service;
   /** Models to ask when the first one gives nothing. */
   readonly next?: readonly LanguageModel[];
+  readonly decider?: Decider;
   /** Seconds the model takes to answer. */
   readonly modelSeconds?: number;
   /** A database file, to open the same workspace again. */
@@ -81,6 +84,7 @@ export function layerTest(probe: Probe, options: Options = {}) {
       }),
     ),
     Layer.provide(Layer.succeed(Settings, { ...DEFAULT_SETTINGS, ...options.settings })),
+    Layer.provide(options.decider ? Layer.succeed(Decisions, options.decider) : Layer.empty),
     Layer.provide(options.shared ? Layer.succeed(SharedBudget, options.shared) : Layer.empty),
   );
 }
