@@ -69,7 +69,8 @@ results, or none.
 - **Failing.** If a job fails (a storage error), so does `alarm()`, and the platform retries it with backoff. A model
   that fails is not a failed job: every text has a canned fallback.
 - **Timers.** After downtime longer than an interval, one nudge stands for all the missed ones and the interval starts
-  over. If the user turns a timer off or the session ends while its nudge is being written, the nudge is dropped.
+  over. A nudge waits for the user until they dismiss it (`dismissedAt`) or pause its timer; clients show the latest of
+  each timer, and ring only for one that arrives while they are open. If the user turns a timer off or the session ends while its nudge is being written, the nudge is dropped.
 - **Texts.** `Writer` asks the first model in the list, with a 20 s limit, and the next one if that gives nothing. Over the day's budget (its own, or the one all workspaces share), on a provider error or an empty
   answer it uses the fallback. Every attempt is logged in `turns`.
 
@@ -137,7 +138,7 @@ schemas. Migrations: `packages/coach/src/migrations.ts`.
 | `tasks`      | Tasks and steps (`parentId`), status, estimate, sort order, completion time            |
 | `timers`     | Care timers: label, purpose, instructions, interval, enabled, appearance, `nextFireAt` |
 | `sessions`   | Focus sessions: status (`active`, `wrapping_up`, `ended`), max end, debrief            |
-| `nudges`     | One row per timer fire                                                                 |
+| `nudges`     | One row per timer fire, and when the user dismissed it                                 |
 | `hypes`      | One celebration per completed task                                                     |
 | `turns`      | One row per model request: trigger, model, tokens, cost, latency, outcome              |
 | `changes`    | What the user's own agents changed, with the rows before and after, for the undo       |
@@ -158,7 +159,7 @@ Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server 
 
 - On connect the server sends `hello` with a full `Snapshot`, in the transaction that read it, so every later change
   comes after it. It holds the server's clock, for countdowns on a computer whose own clock is off. Then, one event per change: `task.upserted`,
-  `task.deleted`, `timer.upserted`, `timer.deleted`, `session.updated`, `nudge`, `hype`, `turn.logged`,
+  `task.deleted`, `timer.upserted`, `timer.deleted`, `session.updated`, `nudge`, `nudge.dismissed`, `hype`, `turn.logged`,
   `budget.updated`, `agent.change` (also when one is undone).
 - Client messages: `ping` (answered with `pong`, without waking a hibernating object) and `resync` (answered with a new
   `hello`). Anything else gets an `error`.

@@ -132,6 +132,10 @@ const MIGRATIONS = {
       undoneAt INTEGER
     )`;
   }),
+  "0003_nudge_dismissed": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`ALTER TABLE nudges ADD COLUMN dismissedAt INTEGER`;
+  }),
 };
 
 export const migrate = Migrator.make({})({

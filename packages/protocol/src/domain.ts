@@ -116,6 +116,8 @@ export const Nudge = Schema.Struct({
   message: Schema.String,
   source: TextSource,
   firedAt: Timestamp,
+  /** When the user dealt with it. Until then the latest nudge of a timer waits for them. */
+  dismissedAt: Schema.NullOr(Timestamp),
 });
 export type Nudge = typeof Nudge.Type;
 

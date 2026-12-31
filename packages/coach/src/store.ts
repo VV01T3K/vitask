@@ -123,6 +123,18 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
       nudges: (sessionId: string) =>
         rows(Nudge, sql`SELECT * FROM nudges WHERE sessionId = ${sessionId} ORDER BY firedAt`),
       insertNudge: (nudge: Nudge) => insert("nudges", nudge),
+      nudge: (id: string) => first(Nudge, sql`SELECT * FROM nudges WHERE id = ${id}`),
+      /** Undefined when it is dismissed already. */
+      dismissNudge: (id: string, dismissedAt: number) =>
+        first(
+          Nudge,
+          sql`UPDATE nudges SET ${set({ dismissedAt })} WHERE id = ${id} AND dismissedAt IS NULL RETURNING *`,
+        ),
+      latestNudge: (timerId: string) =>
+        first(
+          Nudge,
+          sql`SELECT * FROM nudges WHERE timerId = ${timerId} ORDER BY firedAt DESC LIMIT 1`,
+        ),
 
       /** Records that a completed task gets a hype, unless it already has one. */
       claimHype: (hype: Hype) =>

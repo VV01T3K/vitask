@@ -30,7 +30,9 @@ const events = [
   message("timer.upserted", { timer: CareTimer }),
   message("timer.deleted", { id: Id }),
   message("session.updated", { session: Session }),
+  /** A timer fired just now. */
   message("nudge", { nudge: Nudge }),
+  message("nudge.dismissed", { nudge: Nudge }),
   message("hype", { hype: Hype }),
   /** An agent changed something, or the user undid it; comes after the events of the change itself. */
   message("agent.change", { change: AgentChange }),

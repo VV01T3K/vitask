@@ -124,6 +124,7 @@ const seedSession = Effect.fnUntraced(function* (drive: Extract<Drive, { kind: "
       message: "Take a short break.",
       source: "ai",
       firedAt: startedAt + (index + 1) * 600_000,
+      dismissedAt: null,
     });
 });
 

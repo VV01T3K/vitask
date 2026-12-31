@@ -65,6 +65,7 @@ export function nudge(overrides: Partial<Nudge> = {}): Nudge {
     message: "Sip some water.",
     source: "ai",
     firedAt: 5_000,
+    dismissedAt: null,
     ...overrides,
   };
 }

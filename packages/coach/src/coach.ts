@@ -42,6 +42,7 @@ type Job = { readonly key: string; readonly run: Effect.Effect<void> };
 
 const noTask = (id: string) => refuse("not_found", `No task with id ${id}.`);
 const noTimer = (id: string) => refuse("not_found", `No timer with id ${id}.`);
+const noNudge = (id: string) => refuse("not_found", `No nudge with id ${id}.`);
 
 /** A task for `createTasks`, with its steps. */
 export type NewTask = Omit<CreateTaskBody, "id"> & {
@@ -122,6 +123,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
             message: text,
             source,
             firedAt,
+            dismissedAt: null,
           };
           yield* store.insertNudge(nudge);
           const interval = current.intervalSeconds * 1000;
@@ -348,12 +350,12 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
             const fields = changedFields(before, after);
             if (!current || fields.some((field) => current[field] !== after[field]))
               return yield* changedSince(after.label);
-            const timer = yield* changeTimer(
+            const changed = yield* changeTimer(
               current,
               Object.fromEntries(fields.map((field) => [field, before[field]])),
               now,
             );
-            if (timer) undone.push({ type: "timer.upserted", timer });
+            if (changed) undone.push(...changed.events);
           }
 
           const marked = yield* store.markUndone(id, now);
@@ -579,7 +581,10 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       return timer;
     });
 
-    /** Turning a timer on or changing its interval starts its countdown over. */
+    /**
+     * Turning a timer on or changing its interval starts its countdown over. Turning it off also deals with its nudge,
+     * which would otherwise be back when the timer is.
+     */
     const changeTimer = Effect.fnUntraced(function* (
       before: CareTimer,
       body: UpdateTimerBody,
@@ -588,11 +593,19 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       const after = { ...before, ...body };
       const restart =
         after.enabled !== before.enabled || after.intervalSeconds !== before.intervalSeconds;
-      return yield* store.updateTimer(before.id, {
+      const timer = yield* store.updateTimer(before.id, {
         ...body,
         nextFireAt: restart ? yield* firstFire(after, now) : before.nextFireAt,
         updatedAt: now,
       });
+      if (!timer) return undefined;
+      const events: ServerEvent[] = [{ type: "timer.upserted", timer }];
+      if (before.enabled && !timer.enabled) {
+        const latest = yield* store.latestNudge(timer.id);
+        const nudge = latest && (yield* store.dismissNudge(latest.id, now));
+        if (nudge) events.push({ type: "nudge.dismissed", nudge });
+      }
+      return { timer, events };
     });
 
     const updateTimer = Effect.fn("Coach.updateTimer")(function* (
@@ -601,21 +614,22 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     ) {
       yield* checkInterval(body.intervalSeconds);
       const now = yield* Clock.currentTimeMillis;
-      const { timer, noted } = yield* transaction(
+      const { timer, changed, noted } = yield* transaction(
         Effect.gen(function* () {
           const before = yield* store.timer(id);
-          const updated = before && (yield* changeTimer(before, body, now));
-          if (!updated) return yield* noTimer(id);
+          const result = before && (yield* changeTimer(before, body, now));
+          if (!result) return yield* noTimer(id);
+          const { timer: updated, events: changed } = result;
           const change =
             changedFields(before, updated).length > 0
               ? yield* note("timer.updated", updated.label, {
                   timers: [{ before, after: updated }],
                 })
               : undefined;
-          return { timer: updated, noted: change };
+          return { timer: updated, changed, noted: change };
         }),
       );
-      yield* events.publish({ type: "timer.upserted", timer });
+      yield* Effect.forEach(changed, events.publish, { discard: true });
       yield* publishNote(noted);
       yield* kick;
       return timer;
@@ -634,6 +648,13 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       yield* events.publish({ type: "timer.deleted", id });
       yield* publishNote(noted);
       yield* kick;
+    });
+
+    /** The user has seen to a nudge; no other tab or later visit shows it again. */
+    const dismissNudge = Effect.fn("Coach.dismissNudge")(function* (id: string) {
+      const dismissed = yield* store.dismissNudge(id, yield* Clock.currentTimeMillis);
+      if (dismissed) yield* events.publish({ type: "nudge.dismissed", nudge: dismissed });
+      return dismissed ?? (yield* store.nudge(id)) ?? (yield* noNudge(id));
     });
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -775,6 +796,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       createTimer,
       updateTimer,
       deleteTimer,
+      dismissNudge,
       startSession,
       endSession,
     };

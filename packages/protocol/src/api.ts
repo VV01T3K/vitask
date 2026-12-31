@@ -186,6 +186,15 @@ export const WorkspaceApi = HttpApi.make("vitask")
         }),
       )
       .prefix("/timers"),
+    HttpApiGroup.make("nudges")
+      .add(
+        HttpApiEndpoint.post("dismiss", "/:id/dismiss", {
+          params,
+          success: Nudge,
+          error: NotFound,
+        }),
+      )
+      .prefix("/nudges"),
     HttpApiGroup.make("changes")
       .add(
         HttpApiEndpoint.get("list", "/", { query: limit, success: AgentChangesResponse }),

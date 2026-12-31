@@ -11,7 +11,7 @@ export const initialState: State = {
   turnsLoaded: false,
   changes: [],
   changesLoaded: false,
-  firing: {},
+  ringing: {},
 };
 
 const TURNS_KEPT = 500;
@@ -79,6 +79,11 @@ function applyEvent(server: Snapshot, event: ServerEvent): Snapshot {
     }
     case "nudge":
       return { ...server, nudges: upsert(server.nudges, event.nudge) };
+    case "nudge.dismissed": {
+      // It can be one of an earlier session.
+      const known = server.nudges.some((nudge) => nudge.id === event.nudge.id);
+      return known ? { ...server, nudges: upsert(server.nudges, event.nudge) } : server;
+    }
     case "hype": {
       const others = server.hypes.filter((hype) => hype.taskId !== event.hype.taskId);
       return { ...server, hypes: [...others, event.hype].slice(-HYPES_KEPT) };
@@ -99,6 +104,8 @@ function commit(server: Snapshot, op: Op | undefined, result: OpResult): Snapsho
     return server;
   if ("task" in result) return applyEvent(server, { type: "task.upserted", task: result.task });
   if ("timer" in result) return applyEvent(server, { type: "timer.upserted", timer: result.timer });
+  if ("nudge" in result)
+    return applyEvent(server, { type: "nudge.dismissed", nudge: result.nudge });
   if ("deletedTaskId" in result)
     return applyEvent(server, { type: "task.deleted", id: result.deletedTaskId });
   return applyEvent(server, { type: "timer.deleted", id: result.deletedTimerId });
@@ -110,17 +117,12 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
   return rest;
 }
 
-/** The state with another server state. A nudge waits for the user only while its timer runs in its session. */
-function withServer(state: State, server: Snapshot): State {
-  const { session, timers } = server;
-  const waiting = Object.entries(state.firing).filter(
-    ([timerId, nudge]) =>
-      session?.status === "active" &&
-      session.id === nudge.sessionId &&
-      timers.some((timer) => timer.id === timerId && timer.enabled),
-  );
-  const changed = waiting.length < Object.keys(state.firing).length;
-  return { ...state, server, firing: changed ? Object.fromEntries(waiting) : state.firing };
+/** What the user answers goes silent at once, and stays so if the answer cannot be saved. */
+function silenced(ringing: State["ringing"], op: Op): State["ringing"] {
+  if (op.kind === "nudge.dismiss") return withoutKey(ringing, op.nudge.timerId);
+  if (op.kind === "timer.patch" && op.patch.enabled === false)
+    return withoutKey(ringing, op.timerId);
+  return ringing;
 }
 
 function onEvent(state: State, event: ServerEvent): State {
@@ -131,9 +133,11 @@ function onEvent(state: State, event: ServerEvent): State {
   if (event.type === "agent.change")
     return { ...state, changes: mergeLog(state.changes, [event.change], CHANGES_KEPT) };
   if (!state.server) return state; // the coming hello covers it
-  const firing =
-    event.type === "nudge" ? { ...state.firing, [event.nudge.timerId]: event.nudge } : state.firing;
-  return withServer({ ...state, firing }, applyEvent(state.server, event));
+  const ringing =
+    event.type === "nudge"
+      ? { ...state.ringing, [event.nudge.timerId]: event.nudge.id }
+      : state.ringing;
+  return { ...state, ringing, server: applyEvent(state.server, event) };
 }
 
 export function reduce(state: State, action: Action): State {
@@ -142,7 +146,8 @@ export function reduce(state: State, action: Action): State {
       return { ...state, connection: action.connection };
     case "snapshot":
       return {
-        ...withServer(state, action.snapshot),
+        ...state,
+        server: action.snapshot,
         clockOffsetMs: action.snapshot.now - action.receivedAt,
       };
     case "message": {
@@ -151,11 +156,15 @@ export function reduce(state: State, action: Action): State {
       return onEvent(state, message);
     }
     case "op.begin":
-      return { ...state, ops: [...state.ops, action.op] };
+      return {
+        ...state,
+        ops: [...state.ops, action.op],
+        ringing: silenced(state.ringing, action.op),
+      };
     case "op.commit": {
       const op = state.ops.find((one) => one.id === action.opId);
       const next = { ...state, ops: remove(state.ops, action.opId) };
-      return state.server ? withServer(next, commit(state.server, op, action.result)) : next;
+      return state.server ? { ...next, server: commit(state.server, op, action.result) } : next;
     }
     case "op.rollback":
       return { ...state, ops: remove(state.ops, action.opId) };
@@ -177,7 +186,5 @@ export function reduce(state: State, action: Action): State {
         changesLoaded: true,
       };
     }
-    case "nudge.dismiss":
-      return { ...state, firing: withoutKey(state.firing, action.timerId) };
   }
 }

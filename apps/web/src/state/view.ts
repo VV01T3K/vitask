@@ -1,4 +1,4 @@
-import type { CareTimer, Task } from "@vitask/protocol";
+import type { CareTimer, Nudge, Task } from "@vitask/protocol";
 
 import type { Op, State } from "./types.ts";
 
@@ -35,9 +35,28 @@ export function viewTimers(state: ViewSource): readonly CareTimer[] {
   return timers;
 }
 
-/** The id of the task or timer that an action is about. */
+/** The nudges that wait for the user, by timer id: the latest one of each timer that is on in the running session. */
+export function waitingNudges(state: ViewSource): ReadonlyMap<string, Nudge> {
+  const waiting = new Map<string, Nudge>();
+  const { session, nudges } = state.server ?? {};
+  if (session?.status !== "active" || !nudges) return waiting;
+  const on = new Set(viewTimers(state).flatMap((timer) => (timer.enabled ? [timer.id] : [])));
+  for (const nudge of nudges)
+    if (on.has(nudge.timerId) && nudge.firedAt >= (waiting.get(nudge.timerId)?.firedAt ?? 0))
+      waiting.set(nudge.timerId, nudge);
+  for (const [timerId, nudge] of waiting)
+    if (
+      nudge.dismissedAt !== null ||
+      state.ops.some((op) => op.kind === "nudge.dismiss" && op.nudge.id === nudge.id)
+    )
+      waiting.delete(timerId);
+  return waiting;
+}
+
+/** The id of the task, timer or nudge that an action is about. */
 export function opTarget(op: Op): string {
   if (op.kind === "task.create") return op.task.id;
+  if (op.kind === "nudge.dismiss") return op.nudge.id;
   return "taskId" in op ? op.taskId : op.timerId;
 }
 
