@@ -1,48 +1,63 @@
 # vitask
 
-A small task list with break timers that keep running on the server when the tab is closed, and an AI coach that
-cheers when you finish a task, nudges you to take breaks and writes a short debrief of each focus session.
+A task list with an AI coach. Paste messy notes and it makes sorted tasks of them, it finds something to do when you have 15
+minutes, and it reminds you to take breaks. The timers and the coach run on the server, so they go on when the tab is
+closed.
 
-The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
-
-![vitask dashboard: tasks, care timers and a hype toast](docs/screenshots/desktop-dark.png)
+![vitask dashboard: tasks sorted into now, soon and someday, care timers and a cheer for a finished task](docs/screenshots/desktop-dark.png)
 
 ## What it does
 
-- **Tasks.** A task list with steps and time estimates, and the notes your agents leave on them.
-- **Task sizes.** With a decision model such as Cloudflare's Clef, the coach suggests how long a new task takes; one click
-  makes it the estimate. When it is not sure, it says nothing.
-- **Now, soon, someday.** The same model sorts each new task by when to do it, and finds the day it names: "pay the rent on
-  Friday" moves to the top on Thursday. You can move a task yourself, and that stays.
+**Getting organized**
+
 - **Notes to tasks.** Paste a ramble, an email or a meeting's notes: the coach makes tasks of it, with the details and the
   steps. One click undoes it all.
+- **Now, soon, someday.** The coach sorts each new task by when to do it, and finds the day it names: "pay the rent on
+  Friday" moves to the top on Thursday. You can move a task yourself, and that stays.
+- **Task sizes.** It suggests how long a task takes; one click makes that the estimate. When it is not sure, it says nothing.
+- **First steps.** When a task is too big or vague to just start, such as "Thesis", it offers a few small steps.
+
+![messy notes in the text field, ready to become tasks](docs/screenshots/notes.png)
+
+**Getting things done**
+
 - **"I have 15 minutes."** Say how much time you have, and get the most urgent task that fits in it.
-- **First steps.** When a task is too big or vague to just start, such as "Taxes", the coach offers a few small steps.
-- **What to start with.** When a session starts and one task clearly stands out, such as one that is due today, the coach
-  points to it.
-- **Server-side nudges.** Care timers (hydration, eye rest, your own) run on the server. When one
-  fires, the coach writes a short break nudge from the timer's purpose and your progress. Close the tab and the
-  timers keep running; when you are back, the latest nudge of each waits for you, without a sound.
-- **An app on your phone or desktop.** Install it from the browser. It opens without a connection, and shows breaks as
-  system notifications while it is open in the background.
-- **Hype.** Completing a task gets a one-line celebration.
+- **Focus sessions.** When one starts and a task clearly stands out, the coach points to it. Finishing a task gets a one-line
+  cheer, and the session ends with a debrief of what actually happened: tasks done, breaks taken, focus time.
+- **Breaks.** Care timers (hydration, eye rest, your own) run on the server. When one fires, the coach writes a short nudge
+  from the timer's purpose and your progress. If you were away, the latest one waits for you, without a sound.
+- **Installable.** Add it to your desktop or phone from the browser. While it is open in the background, breaks show as system
+  notifications.
+
+**Working with your own AI**
+
 - **Bring your own agent.** Connect Claude, ChatGPT, Cursor or any other MCP client: give it the address, sign in with
-  your passkey, allow it. It can then manage your tasks, timers and sessions. You see each change as it happens, can
-  undo what it did to tasks and timers, and disconnect the agent at any time. With a decision model, the coach warns you
-  about a change that may lose something important or that asks for money or a secret.
-  Agents find their way by themselves: `/auth.md` tells them how to get access, `/llms.txt` what the site is.
-- **Wrap-up.** Ending a session writes a debrief from what actually happened: tasks done, breaks taken, focus time.
+  your passkey, allow it. It can then manage your tasks, timers and sessions. Agents find their way by themselves:
+  `/auth.md` tells them how to get access, `/llms.txt` what the site is.
+- **You stay in control.** You see each change as it happens, can undo what an agent did to tasks and timers, and disconnect it
+  at any time. The coach warns you about a change that may lose something important, or that asks for money or a secret.
 - **Activity.** Every model request the coach made, with its tokens, cost and latency.
 
 ![the agents drawer: a connected agent and what it did, with undo](docs/screenshots/agents.png)
 
 ![AI activity drawer with the turn log](docs/screenshots/activity-drawer.png)
 
+Sizes, sorting, first steps, the task to start with and the warnings need a decision model (see below). Without one, the rest
+works.
+
 You can use it without an account. A passkey account keeps your workspace across devices; signing up keeps what you
 did anonymously. A workspace without an account is deleted when nobody has used it for 90 days.
 
+The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
+
 ## Why it is built this way
 
+- **Two kinds of models.** A language model, such as Gemma 4 or gpt-oss-120b, writes: the cheers, the debriefs, the tasks from
+  your notes. A small decision model, Cloudflare's Clef 2, judges: how long, how urgent, is this risky? It answers typed
+  questions with a confidence and writes nothing, so there is no text to parse, and the coach can stay silent when it is not
+  sure. Most of its answers take a fraction of a second.
+- **No model where none is needed.** "I have 15 minutes" picks from sizes and sorting that are already there. A task moves to
+  "now" because its day comes near, not because a model is asked again.
 - **One agent per user.** Each workspace is a Cloudflare Durable Object with its own SQLite database and its own alarm:
   tasks, timers, sessions and the coach live in one place with one writer. There is no shared app database to scale or
   lock.
@@ -52,8 +67,8 @@ did anonymously. A workspace without an account is deleted when nobody has used 
   once.
 - **Runs on Cloudflare or at home.** [Alchemy](https://alchemy.run) deploys it to Cloudflare and runs it locally. The Worker
   itself knows nothing about Alchemy, so the same bundle also runs in Cloudflare's open-source `workerd`, in one container.
-- **The app works without the model.** When the model fails or the daily budget is spent, the coach uses canned text.
-  Tasks, timers and sessions keep working.
+- **The app works without the model.** When the model fails or the daily budget is spent, the coach uses canned text, and
+  every line of your notes becomes a task. Tasks, timers and sessions keep working.
 
 ## Architecture
 
@@ -70,7 +85,8 @@ flowchart LR
     R --- S
     A -- "wakes" --> R
   end
-  R -- "hype, nudges,<br/>wrap-up" --> G["Groq<br/>openai/gpt-oss-120b"]
+  R -- "cheers, nudges, debriefs,<br/>notes to tasks" --> G["Language model<br/>(any OpenAI-compatible API)"]
+  R -- "size, urgency, risk" --> C["Decision model<br/>(Clef 2)"]
 ```
 
 The Worker checks the origin, resolves which workspace the request belongs to (signed-in account or anonymous
@@ -81,12 +97,15 @@ runs the coach. Static assets are served by the runtime. Details: [docs/architec
 
 `packages/evals` runs the real coach (same code, in-memory database) against golden cases for the texts it
 writes: hype, nudges and wrap-ups, including a task title and a timer that try to hijack the message. Each case has
-deterministic checks (length, style, no hijack, written by the model rather than canned). A second model grades the
-text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/evals.md).
+deterministic checks (length, style, no hijack, written by the model rather than canned). Then a judge,
+Gemini Decision 2, answers four yes-or-no questions about the text.
+
+The judge was tested too, on 36 messages that three other models had graded and agreed on: it caught 15 of the 18 bad ones and
+passed all 18 good ones, on every run. The one it replaced caught 11. How it works: [docs/evals.md](docs/evals.md).
 
 ## Observability and limits
 
-- **Turn log.** Every model request (nudge, hype, wrap-up) writes a row: trigger, model, input/output and
+- **Turn log.** Every model request writes a row: trigger, model, input/output and
   cached tokens, cost, latency, outcome. The Activity drawer shows it live; `GET /api/turns` returns it.
 - **Budgets.** Each workspace has a daily token budget (`DAILY_TOKEN_BUDGET`, default 40,000) and all of them share one
   (`SHARED_DAILY_TOKEN_BUDGET`, default 200,000), so visitors cannot run up the model's bill. One address gets at most 60,000 of those
@@ -104,7 +123,8 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 
 - **Prompt injection.** What you typed (task titles, timer instructions) reaches the model as JSON inside
   `<user_data>` blocks with `<` escaped, so a title cannot close the block, and the prompts say it is data. The model
-  has no tools: the worst a hijacked prompt can do is a strange message in your own workspace.
+  has no tools: the worst a hijacked prompt can do is a strange message, or strange tasks from notes you pasted, in your own
+  workspace. Those tasks go with one undo.
 - **Same-origin checks.** State-changing requests and WebSocket upgrades must carry the app's own `Origin` (or
   `ALLOWED_ORIGINS`). The anonymous workspace cookie is `HttpOnly`, `SameSite=Lax` and HMAC-signed.
 - **Browser rules.** A Content-Security-Policy allows only scripts of the app and of Turnstile, and no framing, for the web app
@@ -122,7 +142,7 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
 | Infra    | Alchemy v2: `alchemy dev` locally, `alchemy deploy` to Cloudflare             |
 | Server   | Effect 4: `HttpApi`, SQL, config; one `WorkspaceObject` (SQLite) per user     |
 | Coach    | Effect services on a Durable Object alarm; TanStack AI for the model          |
-| Model    | Groq `openai/gpt-oss-120b`, or a list of any OpenAI-compatible providers      |
+| Models   | Groq `openai/gpt-oss-120b` or any list of OpenAI-compatible ones; Clef 2      |
 | Accounts | Better Auth 1.7 with the passkey plugin, D1                                   |
 | Agents   | MCP TypeScript SDK 2; Better Auth as the OAuth 2.1 provider                   |
 | Contract | `packages/protocol`: Effect Schema for the domain, HTTP API and WebSocket     |
@@ -140,6 +160,9 @@ bun install
 cp apps/worker/.env.example apps/worker/.env  # then set GROQ_API_KEY in it
 bun run dev
 ```
+
+With only that key you get the texts and notes to tasks. For sizes, sorting, first steps and warnings, also set `AI_DECIDER`;
+`apps/worker/.env.example` has a line for Cloudflare's Clef 2.
 
 Open http://localhost:5173 (not 127.0.0.1: passkeys are bound to the `localhost` hostname). `bun run dev` starts the
 Worker with Alchemy at :8790 and the Vite dev server at :5173, which proxies `/api`, `/mcp` and the WebSocket.
