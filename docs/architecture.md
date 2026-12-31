@@ -48,6 +48,13 @@ All user actions go over HTTP; those on tasks and timers are applied optimistica
 on the same task or timer one after the other, in the order they were made. The WebSocket only
 carries changes from the server.
 
+The web app can be installed (`apps/web/public/app.webmanifest`). Its service worker, `public/sw.js`, is written by hand:
+
+- It takes the page and its files from the network and keeps a copy for when there is no connection, so nobody gets an old
+  version. What the API answers is never kept, so offline the app opens but shows no tasks.
+- It shows system notifications for nudges, if the user turned them on in that browser (`src/lib/notifications.ts`) and is
+  not looking at the app. The open page tells it to; there is no push service, so with the app closed nothing is shown.
+
 ## The agent's work: the database is the to-do list
 
 A Durable Object can be evicted or crash at any moment, so the coach keeps nothing important in memory and has no job

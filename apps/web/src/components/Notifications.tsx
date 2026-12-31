@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { describeChange, RISK } from "../lib/changes.ts";
 import { describeError } from "../lib/errors.ts";
+import { notify } from "../lib/notifications.ts";
 import { takeLostNotice } from "../state/auth.ts";
 import { useClient } from "../state/client.tsx";
 import { buttonClass, cx } from "./ui.tsx";
@@ -99,7 +100,9 @@ export function Notifications() {
               id: `hype-${message.hype.taskId}-${message.hype.createdAt}`,
             },
           );
-        if (message.type === "nudge")
+        if (message.type === "nudge") {
+          const { id: tag, message: body, timerLabel: title } = message.nudge;
+          void notify({ title, body, tag });
           toast.custom(
             (id) => (
               <ToastCard
@@ -114,6 +117,7 @@ export function Notifications() {
               id: `nudge-${message.nudge.id}`,
             },
           );
+        }
         if (message.type === "agent.change") {
           const { change } = message;
           if (change.undoneAt !== null) toast.dismiss(change.id);

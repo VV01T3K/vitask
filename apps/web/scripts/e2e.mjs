@@ -83,7 +83,8 @@ let browser;
 try {
   await host?.start();
   mkdirSync(shots, { recursive: true });
-  browser = await chromium.launch({ headless: true });
+  // The whole browser, not the slim headless one: that refuses notifications.
+  browser = await chromium.launch({ headless: true, channel: "chromium" });
   const context = await browser.newContext({
     ignoreHTTPSErrors: Boolean(target),
     viewport: { width: 1440, height: 900 },
@@ -92,7 +93,9 @@ try {
   });
   const page = await context.newPage();
   const consoleErrors = [];
-  page.on("console", (message) => message.type() === "error" && consoleErrors.push(message.text()));
+  const watchConsole = (message) =>
+    message.type() === "error" && consoleErrors.push(`${message.text()} ${message.location().url}`);
+  page.on("console", watchConsole);
   page.on("pageerror", (error) => consoleErrors.push(String(error)));
 
   await step("landing links to the dashboard", async () => {
@@ -423,6 +426,49 @@ try {
       throw new Error(`horizontal overflow of ${overflow} or ${cutOff}px at phone width`);
   });
 
+  await step("the app opens offline, and shows nudges as system notifications", async () => {
+    const visitor = await browser.newContext({ ignoreHTTPSErrors: true });
+    await visitor.grantPermissions(["notifications"], { origin: base });
+    const app = await visitor.newPage();
+    await app.goto(`${base}/dashboard`);
+    await app.getByRole("button", { name: "Notify me" }).click();
+    await app.getByRole("button", { name: "Notifications on" }).waitFor();
+    await app.evaluate(() => navigator.serviceWorker.ready.then(() => null));
+    await visitor.setOffline(true);
+    await app.reload();
+    await app.getByText("Could not reach the server.").waitFor({ timeout: 5_000 });
+    await visitor.setOffline(false);
+    await app.getByRole("button", { name: "Try again" }).click();
+    await app.getByRole("button", { name: "Start session" }).waitFor();
+
+    // Shown only while the user looks at something else.
+    const notify = (tag) =>
+      app.evaluate(async (id) => {
+        const { active } = await navigator.serviceWorker.ready;
+        active.postMessage({ title: "Water", body: "Drink some.", tag: id });
+      }, tag);
+    const shown = () =>
+      app.evaluate(async () => {
+        const { getNotifications } = ServiceWorkerRegistration.prototype;
+        const list = await getNotifications.call(await navigator.serviceWorker.ready);
+        return list.map(({ tag, title }) => `${tag} ${title}`);
+      });
+    // Playwright makes every page believe it has the focus.
+    const cdp = await visitor.newCDPSession(app);
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    await app.bringToFront();
+    await until("the focus", () => app.evaluate(() => document.hasFocus()));
+    await notify("seen");
+    await sleep(500); // nothing tells that it was not shown
+    const other = await visitor.newPage();
+    await other.goto("about:blank");
+    await other.bringToFront();
+    await notify("missed");
+    await until("the notification", async () => (await shown()).includes("missed Water"));
+    if ((await shown()).length !== 1) throw new Error(JSON.stringify(await shown()));
+    await visitor.close();
+  });
+
   await step("a nudge that was missed waits in silence until it is dismissed", async () => {
     const visitor = await browser.newContext({
       ignoreHTTPSErrors: Boolean(target),
@@ -507,7 +553,7 @@ try {
       colorScheme: "dark",
     });
     const authPage = await authContext.newPage();
-    authPage.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+    authPage.on("console", watchConsole);
     authPage.on("pageerror", (error) => consoleErrors.push(String(error)));
     const cdp = await authContext.newCDPSession(authPage);
     await cdp.send("WebAuthn.enable");

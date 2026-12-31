@@ -47,7 +47,9 @@ export async function connectAgent(name, url, allow) {
     const back = once(callback, "request");
     await allow(saved.link.href);
     const [request, response] = await back;
-    response.end("You can close this page.");
+    // With an icon, or the browser asks for one once this server is gone.
+    response.setHeader("content-type", "text/html");
+    response.end('<link rel="icon" href="data:,">You can close this page.');
     await transport.finishAuth(new URL(request.url, redirectUrl).searchParams);
     return { client: (await open()).client, open };
   } finally {
