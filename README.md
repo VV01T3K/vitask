@@ -16,6 +16,7 @@ The name is **Vite** (the build tool) + **vita** (Latin for life) + **task**.
   Friday" moves to the top on Thursday. You can move a task yourself, and that stays.
 - **Notes to tasks.** Paste a ramble, an email or a meeting's notes: the coach makes tasks of it, with the details and the
   steps. One click undoes it all.
+- **"I have 15 minutes."** Say how much time you have, and get the most urgent task that fits in it.
 - **What to start with.** When a session starts and one task clearly stands out, such as one that is due today, the coach
   points to it.
 - **Server-side nudges.** Care timers (hydration, eye rest, your own) run on the server. When one

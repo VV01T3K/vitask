@@ -6,6 +6,7 @@ import { initialState, reduce } from "../src/state/reducer.ts";
 import type { Action, State } from "../src/state/types.ts";
 import {
   byUrgency,
+  fittingTasks,
   suggestedNext,
   taskTree,
   viewTasks,
@@ -389,5 +390,29 @@ describe("the list of open tasks", () => {
       ["soon", "report"],
       ["someday", "guitar"],
     ]);
+  });
+});
+
+describe("what fits in the time there is", () => {
+  it("has what is urgent first, then what uses the time best, and steps instead of their task", () => {
+    const { open } = taskTree([
+      task({ id: "report", estimateMinutes: 60 }),
+      task({ id: "call", estimateMinutes: 5 }),
+      task({ id: "mail", estimateMinutes: 15 }),
+      task({ id: "vague" }),
+      task({ id: "trip", estimateMinutes: 10 }),
+      task({ id: "book", parentId: "trip", estimateMinutes: 20, order: 1, status: "done" }),
+      task({ id: "pack", parentId: "trip", estimateMinutes: 20, order: 2 }),
+      task({ id: "leak", urgency: "now", estimateMinutes: 5 }),
+    ]);
+    const found = (free: number) =>
+      fittingTasks(
+        byUrgency(open, new Map(), "2027-01-05"),
+        (one) => one.estimateMinutes ?? undefined,
+        free,
+      ).map(({ task: one, partOf }) => (partOf ? [partOf.id, one.id] : one.id));
+    expect(found(30)).toEqual(["leak", ["trip", "pack"], "mail", "call"]);
+    expect(found(5)).toEqual(["leak", "call"]);
+    expect(found(1)).toEqual([]);
   });
 });

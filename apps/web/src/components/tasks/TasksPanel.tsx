@@ -5,9 +5,10 @@ import { useMemo, useState } from "react";
 import { useServerNow } from "../../hooks/useServerNow.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
 import type { State } from "../../state/types.ts";
-import { byUrgency, type TaskTree, taskTree, viewTasks } from "../../state/view.ts";
+import { byUrgency, fittingTasks, type TaskTree, taskTree, viewTasks } from "../../state/view.ts";
 import { SectionLabel } from "../ui.tsx";
 import { AddTaskInput } from "./AddTaskInput.tsx";
+import { FreeTime } from "./FreeTime.tsx";
 import { NotesInput } from "./NotesInput.tsx";
 import { TaskItem } from "./TaskItem.tsx";
 import { URGENCY } from "./UrgencySelect.tsx";
@@ -89,6 +90,17 @@ export function TasksPanel() {
             onPasteLines={setNotes}
             placeholder="What are you working on..."
           />
+          {open.length > 1 ? (
+            <FreeTime
+              fitting={(minutes) =>
+                fittingTasks(
+                  parts,
+                  (task) => task.estimateMinutes ?? suggested(task.id),
+                  minutes,
+                ).filter(({ task }) => !finishing.has(task.id))
+              }
+            />
+          ) : null}
           <button
             className="text-vitask-text-secondary hover:text-vitask-accent inline-flex items-center gap-1.5 self-start px-1 text-xs transition"
             onClick={() => setNotes("")}

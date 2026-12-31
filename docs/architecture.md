@@ -92,6 +92,8 @@ results, or none.
 - **Notes.** `POST /api/tasks/split` saves the user's notes, waits for the job that makes tasks of them (`src/split.ts`) and
   returns how many it added. The client picks the id, so sending it again adds nothing twice. Without a usable answer from a
   model every line becomes a task. The tasks are one entry in the change log, under the name "Coach", so one undo takes them back.
+- **Free time.** "I have 15 minutes" asks no model: the client picks from the sizes and the parts of the list that are
+  already there (`fittingTasks` in `apps/web/src/state/view.ts`).
 - **Where to start.** When a session starts with two or more open tasks, it
   also picks the one to start with (`src/next.ts`), and says so only when that task clearly stands out, such as one that is due. `Meter` keeps both kinds of model within the budgets.
 

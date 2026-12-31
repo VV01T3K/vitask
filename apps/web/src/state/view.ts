@@ -119,3 +119,25 @@ export function byUrgency(
     }))
     .filter(({ trees }) => trees.length > 0);
 }
+
+/**
+ * What can be done in that time, best first: the most urgent part of the list first, and in it what uses the time best.
+ * A task with steps stands for its next open one. What nobody gave or guessed a size for is left out.
+ */
+export function fittingTasks(
+  parts: readonly { readonly trees: readonly TaskTree[] }[],
+  minutesOf: (task: Task) => number | undefined,
+  free: number,
+): { task: Task; partOf: Task | undefined; minutes: number }[] {
+  return parts.flatMap(({ trees }) =>
+    trees
+      .flatMap(({ task, steps }) => {
+        const step = steps.find(({ status }) => status === "open");
+        const minutes = minutesOf(step ?? task);
+        return minutes !== undefined && minutes <= free
+          ? [{ task: step ?? task, partOf: step && task, minutes }]
+          : [];
+      })
+      .sort((a, b) => b.minutes - a.minutes),
+  );
+}
