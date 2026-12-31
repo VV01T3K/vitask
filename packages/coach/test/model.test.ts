@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 
 import { compatible, DEFAULT_MODEL, groq } from "../src/index.ts";
 
@@ -118,12 +119,17 @@ describe("groq", () => {
     expect(gptOss.requests[0]?.body).not.toHaveProperty("reasoning_format");
   });
 
-  it("reports a refusal without the deployer's account", async () => {
+  it("reports a refusal without the provider's words, and logs those without the key", async () => {
     const { ask } = await groqServer(
       400,
-      JSON.stringify({ error: { message: "Refused in organization `org_01abcDEF` on tokens" } }),
+      JSON.stringify({ error: { message: "org_01abc may not use secret-key" } }),
     );
-    const error = await Effect.runPromise(Effect.flip(ask));
-    expect(error.message).toContain("organization `org_[redacted]`");
+    const logged: string[] = [];
+    const logger = Logger.make(({ message }) => void logged.push(String(message)));
+    const error = await Effect.runPromise(
+      Effect.flip(ask).pipe(Effect.provide(Logger.layer([logger]))),
+    );
+    expect(error.message).toBe("The provider answered with error 400.");
+    expect(logged).toEqual(["The AI provider groq failed: 400 org_01abc may not use [key]"]);
   });
 });

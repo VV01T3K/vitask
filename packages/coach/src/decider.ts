@@ -10,7 +10,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { ModelError } from "./model.ts";
+import { askProvider, type ModelError } from "./model.ts";
 
 type Questions = Record<string, WireQuestion>;
 
@@ -102,20 +102,18 @@ class Adapter extends BaseEvaluateAdapter<string, Record<string, unknown>> {
 }
 
 function decider(
-  options: { provider: string; name: string; inputPrice?: number | undefined },
+  options: { provider: string; key: string; name: string; inputPrice?: number | undefined },
   ask: Ask,
 ): Decider {
-  const { provider, name, inputPrice } = options;
+  const { provider, key, name, inputPrice } = options;
   const adapter = new Adapter(provider, name, ask);
   return {
     provider,
     name,
     decide: (state, questions) =>
-      Effect.tryPromise({
-        try: (signal) => decide({ adapter, state, questions, abortSignal: signal, debug: false }),
-        catch: (error) =>
-          new ModelError({ message: error instanceof Error ? error.message : String(error) }),
-      }).pipe(
+      askProvider({ name: provider, key }, (signal) =>
+        decide({ adapter, state, questions, abortSignal: signal, debug: false }),
+      ).pipe(
         Effect.map(({ meta, ...answers }) => ({
           answers: answers as Omit<EvaluateResult<typeof questions>, "meta">,
           inputTokens: meta.usage.promptTokens,
@@ -141,24 +139,30 @@ export type DecisionProvider = {
 
 /** A model behind the API that TypeSafe made for Jev, which Clef speaks too. */
 export const remoteDecider = ({ name, url, key, model, price }: DecisionProvider): Decider =>
-  decider({ provider: name, name: model, inputPrice: price }, async (state, questions, signal) => {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, state, questions }),
-      ...(signal ? { signal } : {}),
-    });
-    const body = await response.text();
-    if (!response.ok) throw new Error(`${response.status} ${body.slice(0, 300)}`);
-    const answered = await decodeBody(body);
-    return "result" in answered ? answered.result : answered;
-  });
+  decider(
+    { provider: name, key, name: model, inputPrice: price },
+    async (state, questions, signal) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, state, questions }),
+        ...(signal ? { signal } : {}),
+      });
+      const body = await response.text();
+      if (!response.ok)
+        throw Object.assign(new Error(`${response.status} ${body.slice(0, 300)}`), {
+          status: response.status,
+        });
+      const answered = await decodeBody(body);
+      return "result" in answered ? answered.result : answered;
+    },
+  );
 
 /** A decider that answers from a function, for tests. */
 export const scriptedDecider = (
   answer: (state: unknown, questions: Questions) => Answered["answers"],
 ): Decider =>
-  decider({ provider: "faux", name: "scripted", inputPrice: 0 }, (state, questions) => ({
+  decider({ provider: "faux", key: "", name: "scripted", inputPrice: 0 }, (state, questions) => ({
     answers: answer(state, questions),
     usage: { input_tokens: 100, output_tokens: 0 },
   }));

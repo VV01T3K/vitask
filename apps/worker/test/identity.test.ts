@@ -48,7 +48,7 @@ class Browser {
       new Request("https://app.test/api/snapshot", { headers: { Cookie: this.cookies } }),
       SECRET,
       accounts,
-      { ...options, secure: true },
+      { ...options, secure: true, fresh: false },
     );
     if (identity?.setCookie) this.anonymous = identity.setCookie.split(";")[0]!;
     return identity;
@@ -116,7 +116,7 @@ describe("identity", () => {
       new Request("https://app.test/", { headers: { Cookie: browser.anonymous } }),
       SECRET,
       accounts,
-      { mint: false, secure: true },
+      { mint: false, secure: true, fresh: true },
     );
     expect(stale?.workspaceId).not.toBe(anonymous);
   });

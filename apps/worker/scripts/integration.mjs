@@ -248,6 +248,19 @@ try {
     await refused(400, "bad_request", "POST", "/api/tasks", { title: "", hack: true });
     await refused(400, "bad_request", "GET", "/api/ws");
     await refused(404, "not_found", "GET", "/api/nope");
+    const huge = { client_name: "x".repeat(20_000), redirect_uris: ["http://127.0.0.1/"] };
+    await refused(400, "bad_request", "POST", "/api/auth/oauth2/register", huge);
+  });
+
+  await check("live connections open on their own path only", async () => {
+    const opened = await new Promise((done) => {
+      const ws = new WebSocket(`${base.replace("http", "ws")}/api/snapshot?protocol=3`, {
+        headers: { Cookie: alice.cookie, Origin: base, "X-Vitask-Session": "made-up" },
+      });
+      ws.onopen = () => done(true);
+      ws.onerror = ws.onclose = () => done(false);
+    });
+    assert(!opened, "a connection opened where nothing checks what lets it in");
   });
 
   const socket = alice.socket();

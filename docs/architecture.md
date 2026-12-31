@@ -193,14 +193,18 @@ Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server 
   email under `.invalid` because Better Auth requires one.
 - The session is read with `disableRefresh` on API requests (the auth handler owns the cookies) and cached in a
   signed cookie for 5 minutes, so most requests skip D1. A revoked session can keep working elsewhere for up to
-  5 minutes.
+  5 minutes. A WebSocket is the exception: it lasts as long as its session, so that is always read from D1.
 - The Better Auth instance is cached per isolate only once it is ready: it initialises with D1 queries, and a request
   must not wait for I/O that belongs to another one. Concurrent cold requests each build their own.
 - Rate limits count per client address, from `CF-Connecting-IP`. Cloudflare sets it; when self-hosting, Caddy does. Any
   other proxy in front has to replace the header too: a client that sets it itself has no limits, and without it Better
   Auth counts everyone as one client.
 - New workspaces per address and the shared AI budget are counted in the D1 table `usage` (`src/usage.ts`), each in one
-  statement, so requests that race cannot pass the limit together. Requests per workspace are counted in its object.
+  statement, so requests that race cannot pass the limit together. Requests per workspace are counted in its object,
+  the user's and their agents' apart.
+- Anyone may register an agent's app, as MCP asks. So bodies under `/api/auth` are limited to 16 KB, and apps that no user
+  allows are deleted after a day (`deleteUnusedClients`).
+- When an AI provider refuses, visitors see only the status. Its own words go to the server log, without the key.
 
 ## Configuration
 

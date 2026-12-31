@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { originAllowed, withSecurityHeaders } from "../src/http.ts";
+import { originAllowed, withBodyUpTo, withSecurityHeaders } from "../src/http.ts";
 
 describe("origin check", () => {
   const post = (origin?: string, site?: string) =>
@@ -13,7 +13,7 @@ describe("origin check", () => {
     });
 
   it("allows same origin, configured origins and non-browser clients", () => {
-    expect(originAllowed(post("https://app.test"), [])).toBe(true);
+    expect(originAllowed(post("https://app.test"), ["https://app.test"])).toBe(true);
     expect(
       originAllowed(post("http://localhost:5173"), ["http://localhost:5173", "https://x.test"]),
     ).toBe(true);
@@ -22,8 +22,32 @@ describe("origin check", () => {
 
   it("refuses foreign origins", () => {
     expect(originAllowed(post("https://evil.test"), [])).toBe(false);
+    // The address a request came in on is not one the app was configured with.
+    expect(originAllowed(post("https://app.test"), ["https://app.example"])).toBe(false);
     expect(originAllowed(post("https://evil.test"), ["https://app.example"])).toBe(false);
     expect(originAllowed(post(undefined, "cross-site"), [])).toBe(false);
+  });
+});
+
+describe("a limited body", () => {
+  const post = (body?: BodyInit) =>
+    new Request("https://app.test/x", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+
+  it("passes on what is short enough, headers included", async () => {
+    const passed = await withBodyUpTo(5, post("12345"));
+    expect(await passed?.text()).toBe("12345");
+    expect(passed?.headers.get("Content-Type")).toBe("application/json");
+    expect((await withBodyUpTo(5, post()))?.method).toBe("POST");
+  });
+
+  it("refuses more, also without an announced length", async () => {
+    expect(await withBodyUpTo(5, post("123456"))).toBeUndefined();
+    const parts = new Blob(["123", "456"]).stream();
+    expect(await withBodyUpTo(5, post(parts))).toBeUndefined();
   });
 });
 

@@ -1,4 +1,4 @@
-import { type LanguageModel, redactAccount } from "@vitask/coach";
+import type { LanguageModel } from "@vitask/coach";
 
 import { runCase } from "./harness.ts";
 import { judge } from "./judge.ts";
@@ -110,16 +110,10 @@ export function summarize(results: readonly CaseResult[]): Summary {
 
 const INFRA = /\b429\b|rate limit|timed out|No answer in/i;
 
-/** Reports are committed, and the judge's errors do not pass through the coach, so everything is redacted here. */
 async function evaluate(testCase: EvalCase, options: SuiteOptions): Promise<CaseResult> {
   const startedAt = Date.now();
   const result = await grade(testCase, options);
-  return {
-    ...result,
-    durationMs: Date.now() - startedAt,
-    error: result.error === null ? null : redactAccount(result.error),
-    failures: result.failures.map(redactAccount),
-  };
+  return { ...result, durationMs: Date.now() - startedAt };
 }
 
 async function grade(

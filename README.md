@@ -82,7 +82,7 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
   it may cost before it is sent. Budgets reset at midnight UTC.
 - **Rate limits.** An address can open 20 new workspaces and 20 accounts an hour; a workspace takes 300 requests a minute
   and 30 live connections. Other auth endpoints use Better Auth's rate limiter in D1 (100 requests a minute, 20 for
-  passkey routes).
+  passkey routes, and 20 agent apps registering an hour).
 - **Session length.** Sessions end by themselves after 4 hours (`MAX_SESSION_MINUTES`), so timers never run
   unattended.
 

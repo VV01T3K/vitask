@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLiveLoad } from "../hooks/useLiveLoad.ts";
 import { useServerNow } from "../hooks/useServerNow.ts";
 import { describeChange } from "../lib/changes.ts";
+import { destination } from "../lib/destination.ts";
 import { describeError } from "../lib/errors.ts";
 import { relTime } from "../lib/format.ts";
 import { authClient } from "../state/auth.ts";
@@ -90,6 +91,7 @@ function Connections() {
               <div className="min-w-0 flex-1">
                 <p className="text-vitask-text-primary truncate text-[13px]">{agent.name}</p>
                 <p className="text-vitask-text-tertiary text-xs">
+                  {[...new Set(agent.redirectUris.map(destination))].filter(Boolean).join(", ")} ·
                   connected {relTime(agent.connectedAt, now)}
                 </p>
               </div>

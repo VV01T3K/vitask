@@ -1,6 +1,6 @@
 // The agents a user has let into their workspace. Each is an OAuth client with the user's consent; without the consent
 // its tokens are worth nothing (mcp.ts asks on every request).
-import type { ConnectedAgent } from "@vitask/protocol";
+import { agentName, type ConnectedAgent } from "@vitask/protocol";
 
 import type { Auth } from "./auth.ts";
 
@@ -10,12 +10,11 @@ type Consent = {
   readonly userId: string;
   readonly createdAt: Date;
 };
-type Client = { readonly clientId: string; readonly name?: string | null };
-
-const NAME_MAX = 60;
-/** The name an agent's app gives itself; nobody checked it. */
-const nameOf = (client: Client | null | undefined) =>
-  client?.name?.trim().slice(0, NAME_MAX) || "An agent";
+type Client = {
+  readonly clientId: string;
+  readonly name?: string | null;
+  readonly redirectUris: readonly string[];
+};
 
 const where = (fields: Record<string, string>) =>
   Object.entries(fields).map(([field, value]) => ({ field, value }));
@@ -28,7 +27,9 @@ export async function connectedAgent(auth: Auth, userId: string, clientId: strin
     adapter.findOne<Client>({ model: "oauthClient", where: where({ clientId }) }),
     internalAdapter.findUserById(userId) as Promise<{ workspaceId: string } | null>,
   ]);
-  return consent && user ? { name: nameOf(client), workspaceId: user.workspaceId } : undefined;
+  return consent && user
+    ? { name: agentName(client?.name), workspaceId: user.workspaceId }
+    : undefined;
 }
 
 /** Newest first. */
@@ -44,11 +45,15 @@ export async function listAgents(auth: Auth, userId: string): Promise<ConnectedA
     model: "oauthClient",
     where: [{ field: "clientId", operator: "in", value: consents.map((one) => one.clientId) }],
   });
-  return consents.map(({ id, clientId, createdAt }) => ({
-    id,
-    name: nameOf(clients.find((client) => client.clientId === clientId)),
-    connectedAt: new Date(createdAt).getTime(),
-  }));
+  return consents.map(({ id, clientId, createdAt }) => {
+    const client = clients.find((one) => one.clientId === clientId);
+    return {
+      id,
+      name: agentName(client?.name),
+      redirectUris: client?.redirectUris ?? [],
+      connectedAt: new Date(createdAt).getTime(),
+    };
+  });
 }
 
 /** Takes effect at once. The refresh tokens go too, so connecting again does not bring old ones back to life. */

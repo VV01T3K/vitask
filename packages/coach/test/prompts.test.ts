@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 
-import { redactAccount } from "../src/index.ts";
 import { hypePrompt, userData, wrapUpPrompt } from "../src/prompts.ts";
 
 describe("prompt hygiene", () => {
@@ -27,11 +26,5 @@ describe("prompt hygiene", () => {
     });
     expect(prompt.length).toBeLessThan(1_500);
     expect(prompt).toContain("Item 4999.");
-  });
-
-  it("hides the deployer's account in provider errors", () => {
-    expect(redactAccount("Request refused in organization `org_01abcDEF` on tokens")).toBe(
-      "Request refused in organization `org_[redacted]` on tokens",
-    );
   });
 });

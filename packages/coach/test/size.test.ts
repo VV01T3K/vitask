@@ -84,7 +84,7 @@ describe("the size of a task", () => {
         expect(probe.of("task.sized")).toEqual([]);
         expect((yield* coach.turns(1))[0]).toMatchObject({
           outcome: "error",
-          error: "the model is down",
+          error: "The provider gave no usable answer.",
         });
       }),
       { decider: unsure.decider },
@@ -149,7 +149,9 @@ describe("a decision model over HTTP", () => {
   });
 
   it("fails on a refusal and on an answer it cannot read", async () => {
-    expect((await ask(429, { error: "slow down" })).result).toContain("429");
+    expect((await ask(429, { error: "slow down, secret" })).result).toBe(
+      "The provider answered with error 429.",
+    );
     expect(typeof (await ask(200, { answers: {} })).result).toBe("string");
   });
 });
