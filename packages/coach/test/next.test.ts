@@ -87,6 +87,26 @@ describe("the task to start a session with", () => {
   );
 
   const late = picker(0.95);
+  const signal = () => {
+    let give = () => {};
+    const given = new Promise<void>((done) => {
+      give = done;
+    });
+    return { give, given };
+  };
+  const asked = signal();
+  const answer = signal();
+  const slow: Decider = {
+    ...late.decider,
+    decide: (state, questions) =>
+      Effect.andThen(
+        Effect.promise(() => {
+          asked.give();
+          return answer.given;
+        }),
+        late.decider.decide(state, questions),
+      ),
+  };
   it(
     "is dropped when it was finished while the model was choosing",
     withCoach(
@@ -94,11 +114,14 @@ describe("the task to start a session with", () => {
         const coach = yield* Coach;
         const { tax } = yield* addTasks;
         yield* coach.startSession();
+        yield* Effect.promise(() => asked.given);
         yield* coach.updateTask(tax.id, { status: "done" });
+        answer.give();
         yield* settled;
+        expect(late.asked).toHaveLength(1);
         expect(probe.of("task.suggested")).toEqual([]);
       }),
-      { decider: late.decider },
+      { decider: slow },
     ),
   );
 

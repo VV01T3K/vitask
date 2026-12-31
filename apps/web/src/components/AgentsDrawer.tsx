@@ -1,10 +1,10 @@
 import type { AgentChange, ConnectedAgent } from "@vitask/protocol";
-import { Bot, Check, Copy, Undo2 } from "lucide-react";
+import { Bot, Check, Copy, TriangleAlert, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { useLiveLoad } from "../hooks/useLiveLoad.ts";
 import { useServerNow } from "../hooks/useServerNow.ts";
-import { describeChange } from "../lib/changes.ts";
+import { describeChange, RISK } from "../lib/changes.ts";
 import { destination } from "../lib/destination.ts";
 import { describeError } from "../lib/errors.ts";
 import { relTime } from "../lib/format.ts";
@@ -160,6 +160,12 @@ function ChangeRow({ change, now }: { change: AgentChange; now: number }) {
           {change.agentName}, {relTime(change.at, now)}
           {undone ? ", undone" : ""}
         </p>
+        {change.risk && !undone ? (
+          <p className="text-vitask-amber mt-0.5 flex items-center gap-1.5 text-xs">
+            <TriangleAlert aria-hidden="true" className="shrink-0" size={12} />
+            {RISK[change.risk]}
+          </p>
+        ) : null}
         {error ? (
           <p className="text-vitask-coral text-xs" role="alert">
             {describeError(error)}

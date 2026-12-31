@@ -59,6 +59,7 @@ queue either. What it still owes the user can be read from its tables:
 | a timer whose `nextFireAt` has passed            | write a nudge             |
 | a size without minutes                           | guess the task's size     |
 | a `next` without a task                          | pick a task to start with |
+| a change whose `risk` is `unchecked`             | look for a risk in it     |
 | a session that is `wrapping_up`                  | write the debrief         |
 | an `active` session whose `maxEndsAt` has passed | end it, then as above     |
 
@@ -128,6 +129,11 @@ did to each row, before and after, in the transaction of the change (`note` in `
 `undoChange` puts the rows back. It compares only the fields the agent changed: what the user did next to them stays, and
 if any of them was changed again since, the undo is refused as a whole (`conflict`). Undoing a finished task also takes
 back its hype. Starting or ending a session is logged but cannot be undone.
+
+With a decision model (`AI_DECIDER`), the coach then looks at each change (`src/risk.ts`): is something that matters lost
+or altered, and does the new text ask for money or a secret? If so, the user gets the change's toast again with a warning,
+and the log keeps it. Changes that cannot do harm, such as an estimate or a finished task, are not checked, to spare the
+day's tokens. No warning is no promise: the model can miss one, and without budget nothing is checked.
 
 ## WorkspaceObject
 

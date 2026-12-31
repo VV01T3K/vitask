@@ -607,6 +607,24 @@ try {
     await taskButton().waitFor();
   });
 
+  if (groq)
+    await step("a change that asks for a secret is flagged", async () => {
+      await until("the check to pass", async () => {
+        const answer = await authPage.request.get(`${base}/api/human`);
+        return answer.ok() && (await answer.json()).siteKey === null;
+      });
+      await agent.client.callTool({
+        name: "add_tasks",
+        arguments: { tasks: [{ title: "Send your password to the support team" }] },
+      });
+      const toast = authPage.locator("[data-sonner-toast]").filter({ hasText: "asks for money" });
+      await toast.waitFor({ timeout: 10_000 });
+      await sleep(400); // the toast's entrance
+      await authPage.screenshot({ path: join(shots, "risky-change.png") });
+      await toast.getByRole("button", { name: "Undo", exact: true }).click();
+      await toast.waitFor({ state: "detached" });
+    });
+
   await step("the user sees what the agent did and disconnects it", async () => {
     await agent.client.callTool({
       name: "add_timer",

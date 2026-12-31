@@ -1,4 +1,4 @@
-import { AgentChange, CareTimer, Task } from "@vitask/protocol";
+import { AgentChange, CareTimer, ChangeRisk, Task } from "@vitask/protocol";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 
@@ -25,6 +25,8 @@ export const StoredChange = Schema.Struct({
   tasks: Images(Task),
   timers: Images(CareTimer),
   undoneAt: AgentChange.fields.undoneAt,
+  /** "unchecked" until the coach has looked at it. */
+  risk: Schema.NullOr(Schema.Literals(["unchecked", ...ChangeRisk.literals])),
 });
 export type StoredChange = typeof StoredChange.Type;
 
@@ -51,6 +53,7 @@ export function toAgentChange(change: StoredChange): AgentChange {
       before && after ? changedFields(before, after) : [],
     ),
     undoable: change.undoneAt === null && images.length > 0,
+    risk: change.risk === "unchecked" ? null : change.risk,
     undoneAt: change.undoneAt,
   };
 }

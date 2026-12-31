@@ -155,6 +155,10 @@ export const AgentAction = Schema.Literals([
 ]);
 export type AgentAction = typeof AgentAction.Type;
 
+/** Why the user should look at a change: something that matters may be lost, or it asks for money or a secret. */
+export const ChangeRisk = Schema.Literals(["loss", "secrets"]);
+export type ChangeRisk = typeof ChangeRisk.Type;
+
 /** One thing such an agent did, applied at once; the user can undo it afterwards. */
 export const AgentChange = Schema.Struct({
   id: Id,
@@ -167,6 +171,8 @@ export const AgentChange = Schema.Struct({
   fields: Schema.Array(Schema.String),
   /** False once it is undone, and for sessions. The server can still refuse, when it was changed again since. */
   undoable: Schema.Boolean,
+  /** Null when the coach sees none, has not looked yet or cannot. */
+  risk: Schema.NullOr(ChangeRisk),
   undoneAt: Schema.NullOr(Timestamp),
 });
 export type AgentChange = typeof AgentChange.Type;
@@ -187,7 +193,7 @@ export const agentName = (name: string | null | undefined) =>
   name?.replace(/\p{C}/gu, "").trim().slice(0, 60) || "An agent";
 
 /** What a model request was for. */
-export const Trigger = Schema.Literals(["hype", "nudge", "wrapup", "size", "next"]);
+export const Trigger = Schema.Literals(["hype", "nudge", "wrapup", "size", "next", "risk"]);
 export type Trigger = typeof Trigger.Type;
 
 export const TurnOutcome = Schema.Literals(["ok", "error", "length", "budget_exhausted"]);

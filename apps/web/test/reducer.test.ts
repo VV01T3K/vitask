@@ -252,6 +252,10 @@ describe("events", () => {
       { type: "changes.loaded", changes: [change(), change({ id: "old", at: 1 })] },
     );
     expect(state.changes.map((one) => one.id)).toEqual(["c1", "c2", "old"]);
+    const risky = run(state, event({ type: "agent.change", change: change({ risk: "loss" }) }));
+    const reloaded = run(risky, { type: "changes.loaded", changes: [change()] });
+    expect(reloaded.changes).toContainEqual(change({ risk: "loss" }));
+
     const undone = change({ id: "c2", undoable: false, undoneAt: 9_000 });
     const after = run(state, event({ type: "agent.change", change: undone }));
     expect(after.changes).toHaveLength(3);

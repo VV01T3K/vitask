@@ -37,6 +37,7 @@ import {
   WRAPUP_SYSTEM,
   wrapUpPrompt,
 } from "./prompts.ts";
+import { isWorthChecking, riskOf, riskQuestion } from "./risk.ts";
 import { sizeQuestion, suggestedMinutes } from "./size.ts";
 import { Store } from "./store.ts";
 import { Writer } from "./writer.ts";
@@ -240,6 +241,28 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         : suggestedTask(tasks, decision.answers.next)?.id;
     });
 
+    /** Looks at what an agent changed, and points the user to it if they may regret it. */
+    const checkChange = Effect.fn("Coach.checkChange")(function* (change: StoredChange) {
+      // What is undone does no harm any more.
+      const risk = change.undoneAt === null ? yield* judgeRisk(change) : null;
+      const checked = yield* transaction(store.writeRisk(change.id, risk));
+      if (risk && checked?.undoneAt === null) yield* publishNote(checked);
+    });
+
+    const judgeRisk = Effect.fnUntraced(function* (change: StoredChange) {
+      if (!decider) return null;
+      const { state, questions } = riskQuestion(change);
+      const decision = yield* meter.spend({
+        trigger: "risk",
+        runId: `risk:${change.id}`,
+        model: decider,
+        // In the worst case every character is a token.
+        most: JSON.stringify({ state, questions }).length,
+        ask: decider.decide(state, questions),
+      });
+      return typeof decision === "string" ? null : riskOf(decision.answers);
+    });
+
     /** Everything that is due at `now`. */
     const dueJobs = Effect.fnUntraced(function* (now: number) {
       const jobs: Job[] = (yield* store.unwrittenHypes).map((hype) => ({
@@ -248,6 +271,8 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       }));
       for (const { taskId } of yield* store.undecidedSizes)
         jobs.push({ key: `size:${taskId}`, run: sizeTask(taskId) });
+      for (const change of yield* store.uncheckedChanges)
+        jobs.push({ key: `risk:${change.id}`, run: checkChange(change) });
       const undecided = yield* store.undecidedNext;
       if (undecided)
         jobs.push({
@@ -267,6 +292,15 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       return jobs;
     });
 
+    /**
+     * Runs a job if it is still due. The list it was started from can be older than the end of the job's last run; from
+     * here on no other run of it can start.
+     */
+    const runJob = Effect.fnUntraced(function* (key: string, now: number) {
+      const job = (yield* dueJobs(now)).find((one) => one.key === key);
+      if (job) yield* job.run;
+    });
+
     /** Starts the due jobs that are not running yet and returns the fibers of all of them. */
     const startDue = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -277,7 +311,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         const fiber = FiberMap.getUnsafe(running, job.key);
         return fiber._tag === "Some"
           ? Effect.succeed(fiber.value)
-          : FiberMap.run(running, job.key, job.run);
+          : FiberMap.run(running, job.key, runJob(job.key, now));
       });
     });
 
@@ -311,15 +345,15 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     ) {
       const agent = yield* Agent;
       if (!agent) return undefined;
+      const changed = { action, tasks: images.tasks ?? [], timers: images.timers ?? [] };
       const change: StoredChange = {
         id: newId("change"),
         at: yield* Clock.currentTimeMillis,
         agentName: agent.name,
-        action,
         title,
-        tasks: images.tasks ?? [],
-        timers: images.timers ?? [],
+        ...changed,
         undoneAt: null,
+        risk: decider && isWorthChecking(changed) ? "unchecked" : null,
       };
       yield* store.insertChange(change);
       return change;
@@ -586,7 +620,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       );
       yield* events.publish({ type: "task.upserted", task });
       yield* publishNote(noted);
-      if (claimed) yield* kick;
+      if (claimed || noted) yield* kick;
       return task;
     });
 
@@ -605,6 +639,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         events.publish({ type: "task.deleted", id: task.id }),
       );
       yield* publishNote(noted);
+      yield* kick;
     });
 
     // ---------------------------------------------------------------------------------------------------------------

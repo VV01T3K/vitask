@@ -114,6 +114,7 @@ export function change(overrides: Partial<AgentChange> = {}): AgentChange {
     title: "Pack",
     fields: [],
     undoable: true,
+    risk: null,
     undoneAt: null,
     ...overrides,
   };

@@ -1,5 +1,6 @@
 import {
   CareTimer,
+  type ChangeRisk,
   Hype,
   NextTask,
   Nudge,
@@ -212,7 +213,7 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
         ),
 
       /**
-       * When the coach next has something to do, or null: an unwritten hype, a task to size or to suggest, a session to wrap up or to stop, a timer to
+       * When the coach next has something to do, or null: an unwritten hype, a task to size or to suggest, an agent's change to check, a session to wrap up or to stop, a timer to
        * fire (those only have a time while a session is active).
        */
       nextDue: first(
@@ -222,6 +223,7 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
           ((SELECT MIN(createdAt) FROM hypes WHERE message IS NULL)),
           ((SELECT MIN(createdAt) FROM sizes WHERE minutes IS NULL)),
           ((SELECT MIN(createdAt) FROM next WHERE taskId IS NULL)),
+          ((SELECT MIN(at) FROM changes WHERE risk = 'unchecked')),
           ((SELECT MIN(endedAt) FROM sessions WHERE status = 'wrapping_up')),
           ((SELECT MIN(maxEndsAt) FROM sessions WHERE status = 'active')),
           ((SELECT MIN(nextFireAt) FROM timers)))`,
@@ -235,6 +237,9 @@ export class Store extends Context.Service<Store>()("@vitask/coach/Store", {
           insert("changes", encodeChange(change)),
           sql`DELETE FROM changes WHERE rowid <= (SELECT MAX(rowid) FROM changes) - ${CHANGES_KEPT}`,
         ).pipe(Effect.orDie, Effect.asVoid),
+      uncheckedChanges: rows(ChangeRow, sql`SELECT * FROM changes WHERE risk = 'unchecked'`),
+      writeRisk: (id: string, risk: ChangeRisk | null) =>
+        first(ChangeRow, sql`UPDATE changes SET ${set({ risk })} WHERE id = ${id} RETURNING *`),
       markUndone: (id: string, undoneAt: number) =>
         first(ChangeRow, sql`UPDATE changes SET ${set({ undoneAt })} WHERE id = ${id} RETURNING *`),
 

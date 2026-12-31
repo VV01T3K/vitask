@@ -26,9 +26,11 @@ export async function standInForGroq({ answer, delayMs = 0 }) {
   const server = createHttpServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
-    const { model, messages, questions } = JSON.parse(body);
+    const { model, messages, questions, state } = JSON.parse(body);
     if (questions) {
       const answers = Object.entries(questions).map(([id, { type, criteria }]) => {
+        if (type === "noul")
+          return [id, { type, noul: JSON.stringify(state).includes("password") ? 0.95 : 0.05 }];
         if (type === "choice") {
           // The last option, so that a test can tell it was chosen.
           const choice = Object.keys(criteria).at(-1);
