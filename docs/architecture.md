@@ -35,6 +35,10 @@ model, the WebSocket protocol, identity, and the decisions behind them.
 6. The coach asks Groq through TanStack AI (`packages/coach/src/model.ts`). Results reach the browser as WebSocket
    events.
 
+Every response carries security headers: the asset server adds those in `apps/web/public/_headers` to the web app's files,
+and `withSecurityHeaders` (`src/http.ts`) adds them to what the Worker answers. The page may only run scripts from its own
+files, so nothing goes inline in `index.html`.
+
 All user actions go over HTTP; those on tasks and timers are applied optimistically in the client. The WebSocket only
 carries changes from the server.
 

@@ -89,6 +89,8 @@ text with a written rubric (pass at 4/5). How it works: [docs/evals.md](docs/eva
   has no tools: the worst a hijacked prompt can do is a strange message in your own workspace.
 - **Same-origin checks.** State-changing requests and WebSocket upgrades must carry the app's own `Origin` (or
   `ALLOWED_ORIGINS`). The anonymous workspace cookie is `HttpOnly`, `SameSite=Lax` and HMAC-signed.
+- **Browser rules.** A Content-Security-Policy allows only the app's own scripts and no framing, for the web app
+  (`apps/web/public/_headers`) and the API alike. Personal answers are never cached.
 - **Agents.** They sign in over OAuth 2.1 and only reach the workspace of the user who allowed them. Each request checks
   that the user has not disconnected them since. What they change is logged and can be undone.
 - **Passkeys only.** No passwords, no email. Accounts are Better Auth users in D1 with a passkey; each account owns

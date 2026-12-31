@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { originAllowed } from "../src/http.ts";
+import { originAllowed, withSecurityHeaders } from "../src/http.ts";
 
 describe("origin check", () => {
   const post = (origin?: string, site?: string) =>
@@ -24,5 +24,38 @@ describe("origin check", () => {
     expect(originAllowed(post("https://evil.test"), [])).toBe(false);
     expect(originAllowed(post("https://evil.test"), ["https://app.example"])).toBe(false);
     expect(originAllowed(post(undefined, "cross-site"), [])).toBe(false);
+  });
+});
+
+describe("security headers", () => {
+  it("keeps answers out of caches and frames", () => {
+    const { headers } = withSecurityHeaders(Response.json({}), "https://app.test");
+    expect(headers.get("Cache-Control")).toBe("private, no-store");
+    expect(headers.get("X-Frame-Options")).toBe("DENY");
+    expect(headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
+    expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
+  });
+
+  it("leaves what the answer sets itself, also several cookies", () => {
+    const answer = new Response(null, {
+      status: 204,
+      headers: [
+        ["Cache-Control", "public, max-age=3600"],
+        ["Set-Cookie", "a=1"],
+        ["Set-Cookie", "b=2"],
+      ],
+    });
+    const { status, headers } = withSecurityHeaders(answer, "https://app.test");
+    expect(status).toBe(204);
+    expect(headers.get("Cache-Control")).toBe("public, max-age=3600");
+    expect(headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+  });
+
+  it("asks for HTTPS only where the app has it to itself", () => {
+    for (const url of ["http://app.test", "https://localhost:8443", ""])
+      expect(
+        withSecurityHeaders(Response.json({}), url).headers.has("Strict-Transport-Security"),
+      ).toBe(false);
   });
 });

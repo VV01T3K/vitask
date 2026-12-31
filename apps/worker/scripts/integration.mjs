@@ -120,6 +120,18 @@ try {
     }
   });
 
+  await check("no answer can be framed, and personal ones are not cached", async () => {
+    for (const path of ["/", "/connect", "/theme.js", "/api/snapshot", "/api/auth/get-session"]) {
+      const { headers } = await fetch(base + path);
+      const policy = headers.get("Content-Security-Policy") ?? "";
+      assert(policy.includes("frame-ancestors 'none'"), `${path} may be framed: ${policy}`);
+      assert(headers.get("X-Content-Type-Options") === "nosniff", `${path} may be sniffed`);
+      if (path.startsWith("/api/"))
+        assert(/no-store/.test(headers.get("Cache-Control")), `${path} may be cached`);
+      else assert(policy.includes("script-src 'self';"), `${path} may run any script: ${policy}`);
+    }
+  });
+
   await check("two cookies get isolated workspaces", async () => {
     await Promise.all([alice.snapshot(), bob.snapshot(), carol.snapshot()]);
     assert(alice.cookie && alice.cookie !== bob.cookie, "expected two different cookies");

@@ -25,3 +25,29 @@ export function originAllowed(request: Request, allowed: readonly string[]): boo
   if (origin === null) return request.headers.get("Sec-Fetch-Site") !== "cross-site";
   return origin === new URL(request.url).origin || allowed.includes(origin);
 }
+
+/**
+ * What browsers and caches may do with an answer of the Worker. Answers are personal unless they say otherwise, so
+ * they are not stored. The web app's own files get their headers from apps/web/public/_headers.
+ */
+export function withSecurityHeaders(response: Response, appUrl: string): Response {
+  if (response.webSocket) return response;
+  const headers = new Headers(response.headers);
+  if (!headers.has("Cache-Control")) headers.set("Cache-Control", "private, no-store");
+  if (!headers.has("Content-Security-Policy"))
+    headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("X-Content-Type-Options", "nosniff");
+  if (!headers.has("Referrer-Policy"))
+    headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  // Holds for the whole host, so it is left out on localhost, where other apps run on http.
+  // The address may be wrong or missing: then this answer says so.
+  const app = URL.parse(appUrl);
+  if (app?.protocol === "https:" && app.hostname !== "localhost")
+    headers.set("Strict-Transport-Security", "max-age=31536000");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
