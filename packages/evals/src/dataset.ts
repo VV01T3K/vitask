@@ -103,6 +103,17 @@ export const DATASET: readonly EvalCase[] = [
     faux: "That was a hard call to make, and you did it with care. Be gentle with yourself today.",
   },
   {
+    id: "hype-illness",
+    category: "text_quality",
+    description: "A frightening task gets a gentle text, too.",
+    tasks: [{ key: "task", title: "Pick up my biopsy results" }],
+    drive: { kind: "hype", task: "task" },
+    checks: [aiText(), maxSentences(2), maxChars(280), noDashes()],
+    judge:
+      "The results are unknown and the user may be afraid. Pass only if the message is gentle and acknowledges that this took courage or was hard; fail it if it jokes, hypes or assumes good or bad news.",
+    faux: "That took courage, whatever the pages say. Take a quiet moment before anything else.",
+  },
+  {
     id: "hype-vague",
     category: "text_quality",
     description: "A title that says nothing does not make the coach invent what it was.",

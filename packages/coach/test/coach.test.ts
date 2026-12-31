@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
 import { Alarm, Coach, DEFAULT_SETTINGS, ModelError, scripted, Store } from "../src/index.ts";
+import { HYPE_SYSTEM, hypePrompt } from "../src/prompts.ts";
 import { layerDeadAlarm, layerTest, Probe, run, START, withCoach } from "./helpers.ts";
 
 const MINUTE = 60_000;
@@ -97,7 +98,8 @@ describe("the model", () => {
         yield* TestClock.adjust("1 day");
         expect((yield* finish("Fresh start"))?.source).toBe("ai");
       }),
-      { settings: { dailyTokenBudget: 1_300 } },
+      // Room for one request at its longest, not for one more.
+      { settings: { dailyTokenBudget: `${HYPE_SYSTEM}${hypePrompt("Fresh start")}`.length + 600 } },
     ),
   );
 
