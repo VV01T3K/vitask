@@ -1,3 +1,5 @@
+import { daysUntil } from "@vitask/protocol";
+
 export function fmtTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   const h = Math.floor(total / 3600);
@@ -23,6 +25,22 @@ export function fmtMinutes(minutes: number): string {
   if (h === 0) return `${m}m`;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
+
+/** "today", "Fri 2 Jan": a day such as 2027-01-02 as seen from another. */
+export function fmtDay(day: string, today: string): string {
+  const days = daysUntil(day, today);
+  if (days < 0) return "overdue";
+  if (days < 2) return days === 0 ? "today" : "tomorrow";
+  return fullDay(day, "short");
+}
+
+export const fullDay = (day: string, length: "short" | "long" = "long") =>
+  new Date(day).toLocaleDateString("en-GB", {
+    weekday: length,
+    day: "numeric",
+    month: length,
+    timeZone: "UTC",
+  });
 
 export function clockTime(ts: number): string {
   return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

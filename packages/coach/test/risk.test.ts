@@ -21,7 +21,8 @@ function decider(loss: number, secrets: number) {
   const asked: unknown[] = [];
   return {
     asked,
-    decider: scriptedDecider((state) => {
+    decider: scriptedDecider((state, questions) => {
+      if (!questions.loss) throw new Error("not about the risk");
       asked.push(state);
       return { loss: { type: "noul", noul: loss }, secrets: { type: "noul", noul: secrets } };
     }),

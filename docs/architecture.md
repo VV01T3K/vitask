@@ -58,6 +58,7 @@ queue either. What it still owes the user can be read from its tables:
 | a hype without a message                         | write the celebration     |
 | a timer whose `nextFireAt` has passed            | write a nudge             |
 | a size without minutes                           | guess the task's size     |
+| a timing whose `checkAt` has passed              | guess when to do the task |
 | a `next` without a task                          | pick a task to start with |
 | a change whose `risk` is `unchecked`             | look for a risk in it     |
 | a session that is `wrapping_up`                  | write the debrief         |
@@ -80,7 +81,14 @@ results, or none.
   answer it uses the fallback. Every attempt is logged in `turns`.
 - **Suggestions.** With a decision model (`AI_DECIDER`, `src/decider.ts`), the coach guesses how long each new task without
   an estimate takes (`src/size.ts`). Such a model writes no text: it answers typed questions and says how sure it is. A guess
-  that fails or is not sure enough is dropped, and never tried again. When a session starts with two or more open tasks, it
+  that fails or is not sure enough is dropped, and never tried again.
+  It also guesses when to do each new task (`src/timing.ts`), again when its text changes: now, soon or someday, and in a
+  second question the day that the text names, if it seems to name one. The model picks that day from a calendar of two
+  weeks. For a day further off it picks the month, and `checkAt` makes the coach look again when that is near; if that
+  fails, it tries once a day. "Tomorrow" counts from the day the text was written, in the time zone the browser sent last.
+  Clients work out the part of the list from this (`urgencyOf` in `packages/protocol/src/urgency.ts`), so a task moves to
+  "now" the day before it is due without another request. What the user or an agent sets on the task itself wins.
+- **Where to start.** When a session starts with two or more open tasks, it
   also picks the one to start with (`src/next.ts`), and says so only when that task clearly stands out, such as one that is due. `Meter` keeps both kinds of model within the budgets.
 
 Tests run the coach on Effect's `TestClock`, so hours of timers pass in milliseconds. The integration test kills the
@@ -149,12 +157,13 @@ schemas. Migrations: `packages/coach/src/migrations.ts`.
 
 | Table        | Holds                                                                                  |
 | ------------ | -------------------------------------------------------------------------------------- |
-| `tasks`      | Tasks and steps (`parentId`), status, estimate, sort order, completion time            |
+| `tasks`      | Tasks and steps (`parentId`), status, estimate, chosen urgency, order, completion time |
 | `timers`     | Care timers: label, purpose, instructions, interval, enabled, appearance, `nextFireAt` |
 | `sessions`   | Focus sessions: status (`active`, `wrapping_up`, `ended`), max end, debrief            |
 | `nudges`     | One row per timer fire, and when the user dismissed it                                 |
 | `hypes`      | One celebration per completed task                                                     |
 | `sizes`      | The coach's guess at how long a task without an estimate takes                         |
+| `timings`    | The coach's guess at when to do a task, the day it names, and when to look again       |
 | `next`       | The task the coach suggests to start the latest session with                           |
 | `turns`      | One row per model request: trigger, model, tokens, cost, latency, outcome              |
 | `changes`    | What the user's own agents changed, with the rows before and after, for the undo       |
@@ -172,10 +181,11 @@ workerd alone has no way to, so in the self-hosting container the Worker does it
 ## WebSocket protocol
 
 Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server refuses other versions.
+With `&timezone=` the client says where the user is, for the days that tasks name.
 
 - On connect the server sends `hello` with a full `Snapshot`, in the transaction that read it, so every later change
   comes after it. It holds the server's clock, for countdowns on a computer whose own clock is off. Then, one event per change: `task.upserted`,
-  `task.deleted`, `timer.upserted`, `timer.deleted`, `session.updated`, `nudge`, `nudge.dismissed`, `hype`, `task.sized`, `task.suggested`, `turn.logged`,
+  `task.deleted`, `timer.upserted`, `timer.deleted`, `session.updated`, `nudge`, `nudge.dismissed`, `hype`, `task.sized`, `task.timed`, `task.suggested`, `turn.logged`,
   `budget.updated`, `agent.change` (also when one is undone).
 - Client messages: `ping` (answered with `pong`, without waking a hibernating object) and `resync` (answered with a new
   `hello`). Anything else gets an `error`.

@@ -9,6 +9,7 @@ import {
   layerModel,
   Settings,
   SharedBudget,
+  TimeZone,
 } from "@vitask/coach";
 import {
   ClientMessage,
@@ -53,6 +54,16 @@ type OpenCoach = {
     readonly handler: (request: Request) => Promise<Response>;
     readonly dispose: () => Promise<void>;
   };
+};
+
+/** Where the kv keeps the user's time zone. */
+const TIME_ZONE = "timezone";
+const isTimeZone = (name: string) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone: name }));
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -120,6 +131,10 @@ export class WorkspaceObject extends DurableObject<Env> {
           ),
       }),
       Layer.succeed(Decisions, decider),
+      Layer.succeed(
+        TimeZone,
+        Effect.sync(() => storage.kv.get<string>(TIME_ZONE) ?? "UTC"),
+      ),
       layerModel(...models),
     );
     const coach = Coach.layer.pipe(Layer.provide(host));
@@ -202,7 +217,8 @@ export class WorkspaceObject extends DurableObject<Env> {
   // WebSockets (hibernatable): a snapshot on connect, then one event per change.
 
   async #acceptSocket(request: Request): Promise<Response> {
-    const protocol = new URL(request.url).searchParams.get("protocol");
+    const { searchParams } = new URL(request.url);
+    const protocol = searchParams.get("protocol");
     if (protocol !== String(PROTOCOL_VERSION)) {
       return apiError(
         "bad_request",
@@ -216,8 +232,16 @@ export class WorkspaceObject extends DurableObject<Env> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [tag]);
     server.serializeAttachment({ expiresAt });
+    this.#moveTo(searchParams.get("timezone"));
     await this.#greet(server);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Remembers where the user is, for when nothing is connected. */
+  #moveTo(timeZone: string | null): void {
+    const { kv } = this.ctx.storage;
+    if (timeZone && isTimeZone(timeZone) && timeZone !== kv.get(TIME_ZONE))
+      kv.put(TIME_ZONE, timeZone);
   }
 
   /** Closes the sockets that a session let in, or, with null, the anonymous cookie. */

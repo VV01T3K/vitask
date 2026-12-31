@@ -18,6 +18,11 @@ const settled = Effect.gen(function* () {
   yield* tick;
 });
 
+const lastTurn = Effect.gen(function* () {
+  const turns = yield* (yield* Coach).turns(20);
+  return turns.find(({ trigger }) => trigger === "size");
+});
+
 const answer = (level: number, confidence: number) => ({
   size: {
     type: "score" as const,
@@ -33,7 +38,8 @@ function decider(...answers: ReturnType<typeof answer>[]) {
   const asked: unknown[] = [];
   return {
     asked,
-    decider: scriptedDecider((state) => {
+    decider: scriptedDecider((state, { size }) => {
+      if (!size) throw new Error("not about the size");
       asked.push(state);
       const next = answers.shift();
       if (!next) throw new Error("the model is down");
@@ -58,7 +64,7 @@ describe("the size of a task", () => {
           { title: "Collect numbers", stepOf: "Write the report" },
         ]);
         expect(probe.of("task.sized").map(({ size }) => size.minutes)).toEqual([30, 5]);
-        expect((yield* coach.turns(1))[0]).toMatchObject({ trigger: "size", inputTokens: 100 });
+        expect(yield* lastTurn).toMatchObject({ inputTokens: 100 });
 
         yield* coach.updateTask(task.id, { estimateMinutes: 45 });
         expect((yield* coach.snapshot).sizes).toHaveLength(1);
@@ -96,7 +102,7 @@ describe("the size of a task", () => {
         yield* TestClock.adjust("1 hour");
         expect(unsure.asked).toHaveLength(2);
         expect(probe.of("task.sized")).toEqual([]);
-        expect((yield* coach.turns(1))[0]).toMatchObject({
+        expect(yield* lastTurn).toMatchObject({
           outcome: "error",
           error: "The provider gave no usable answer.",
         });

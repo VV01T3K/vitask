@@ -1,12 +1,14 @@
+import { dayOf } from "@vitask/protocol";
 import { useMemo, useState } from "react";
 
 import { useServerNow } from "../../hooks/useServerNow.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
 import type { State } from "../../state/types.ts";
-import { taskTree, viewTasks } from "../../state/view.ts";
+import { byUrgency, type TaskTree, taskTree, viewTasks } from "../../state/view.ts";
 import { SectionLabel } from "../ui.tsx";
 import { AddTaskInput } from "./AddTaskInput.tsx";
 import { TaskItem } from "./TaskItem.tsx";
+import { URGENCY } from "./UrgencySelect.tsx";
 
 const selectOps = (state: State) => state.ops;
 const selectServer = (state: State) => state.server;
@@ -31,6 +33,12 @@ export function TasksPanel() {
       ),
     [state, finishing],
   );
+  const timings = useMemo(
+    () => new Map(server?.timings.map((timing) => [timing.taskId, timing])),
+    [server?.timings],
+  );
+  const today = dayOf(now);
+  const parts = byUrgency(open, timings, today);
   const hypes = server?.hypes ?? [];
   const suggested = (id: string) => server?.sizes.find((size) => size.taskId === id)?.minutes;
   const complete = (id: string) => {
@@ -41,6 +49,21 @@ export function TasksPanel() {
       FINISH_MS,
     );
   };
+
+  const item = ({ task, steps }: TaskTree) => (
+    <TaskItem
+      finishing={finishing}
+      hype={task.status === "done" ? hypes.find((hype) => hype.taskId === task.id) : undefined}
+      key={task.id}
+      now={now}
+      onComplete={complete}
+      steps={steps}
+      suggested={suggested}
+      task={task}
+      timing={timings.get(task.id)}
+      today={today}
+    />
+  );
 
   return (
     <section aria-labelledby="tasks-heading" className="flex min-w-0 flex-col gap-3">
@@ -66,42 +89,29 @@ export function TasksPanel() {
             // no tasks. type something above.
           </li>
         ) : null}
-        {open.map(({ task, steps }) => (
-          <TaskItem
-            finishing={finishing}
-            hype={undefined}
-            key={task.id}
-            now={now}
-            onComplete={complete}
-            steps={steps}
-            suggested={suggested}
-            task={task}
-          />
-        ))}
-        {done.length > 0 ? (
-          <li aria-hidden="true">
-            <div className="mt-4 mb-1.5 flex items-center gap-3 px-3">
-              <div className="bg-vitask-border h-px flex-1" />
-              <span className="text-vitask-text-tertiary text-[10px] tracking-[0.12em] uppercase">
-                completed
-              </span>
-              <div className="bg-vitask-border h-px flex-1" />
-            </div>
-          </li>
-        ) : null}
-        {done.map(({ task, steps }) => (
-          <TaskItem
-            finishing={finishing}
-            hype={hypes.find((hype) => hype.taskId === task.id)}
-            key={task.id}
-            now={now}
-            onComplete={complete}
-            steps={steps}
-            suggested={suggested}
-            task={task}
-          />
-        ))}
+        {/* One flat list, so that a task that moves to another part keeps what is open in it. */}
+        {parts.flatMap(({ urgency, trees }) => [
+          // Without anything urgent or far off there is nothing to tell apart.
+          parts.length === 1 && urgency === "soon" ? null : (
+            <PartHeading key={urgency}>{URGENCY[urgency]}</PartHeading>
+          ),
+          ...trees.map(item),
+        ])}
+        {done.length > 0 ? <PartHeading key="done">Completed</PartHeading> : null}
+        {done.map(item)}
       </ul>
     </section>
+  );
+}
+
+function PartHeading({ children }: { children: string }) {
+  return (
+    <li className="mt-4 mb-1.5 flex items-center gap-3 px-3">
+      <div className="bg-vitask-border h-px flex-1" />
+      <h3 className="text-vitask-text-tertiary text-[10px] tracking-[0.12em] uppercase">
+        {children}
+      </h3>
+      <div className="bg-vitask-border h-px flex-1" />
+    </li>
   );
 }

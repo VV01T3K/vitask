@@ -27,6 +27,11 @@ export const TaskNotes = text(LIMITS.taskNotes);
 export const TaskStatus = Schema.Literals(["open", "done"]);
 export const EstimateMinutes = wholeBetween(1, LIMITS.estimateMinutes);
 
+export const Urgency = Schema.Literals(["now", "soon", "someday"]);
+export type Urgency = typeof Urgency.Type;
+/** A calendar day, such as 2027-01-05. */
+export const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
+
 export const Task = Schema.Struct({
   id: Id,
   title: TaskTitle,
@@ -35,6 +40,8 @@ export const Task = Schema.Struct({
   /** A step of another task, one level deep. */
   parentId: Schema.NullOr(Id),
   estimateMinutes: Schema.NullOr(EstimateMinutes),
+  /** What the user, or their agent, chose; null leaves it to the coach (see `urgencyOf`). */
+  urgency: Schema.NullOr(Urgency),
   order: Schema.Finite,
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -136,6 +143,15 @@ export type Hype = typeof Hype.Type;
 export const TaskSize = Schema.Struct({ taskId: Id, minutes: EstimateMinutes });
 export type TaskSize = typeof TaskSize.Type;
 
+/** The coach's guess at when a task should be done. */
+export const TaskTiming = Schema.Struct({
+  taskId: Id,
+  urgency: Urgency,
+  /** The day the task names, if any. */
+  dueOn: Schema.NullOr(Day),
+});
+export type TaskTiming = typeof TaskTiming.Type;
+
 /** The task the coach suggests to start a session with. */
 export const NextTask = Schema.Struct({ sessionId: Id, taskId: Id });
 export type NextTask = typeof NextTask.Type;
@@ -193,7 +209,15 @@ export const agentName = (name: string | null | undefined) =>
   name?.replace(/\p{C}/gu, "").trim().slice(0, 60) || "An agent";
 
 /** What a model request was for. */
-export const Trigger = Schema.Literals(["hype", "nudge", "wrapup", "size", "next", "risk"]);
+export const Trigger = Schema.Literals([
+  "hype",
+  "nudge",
+  "wrapup",
+  "size",
+  "next",
+  "risk",
+  "timing",
+]);
 export type Trigger = typeof Trigger.Type;
 
 export const TurnOutcome = Schema.Literals(["ok", "error", "length", "budget_exhausted"]);

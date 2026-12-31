@@ -17,6 +17,7 @@ const FIELD: Record<string, string> = {
   estimateMinutes: "estimate",
   intervalSeconds: "interval",
   label: "name",
+  urgency: "when",
 };
 
 /** Shown with a change that the user may want to undo. */

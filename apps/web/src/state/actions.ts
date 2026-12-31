@@ -17,6 +17,7 @@ import {
   Task,
   TurnLogResponse,
   UpdateTimerBody,
+  type Urgency,
 } from "@vitask/protocol";
 import * as Schema from "effect/Schema";
 
@@ -139,6 +140,7 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
         status: "open",
         parentId: body.parentId ?? null,
         estimateMinutes: body.estimateMinutes ?? null,
+        urgency: body.urgency ?? null,
         order: Number.MAX_SAFE_INTEGER,
         createdAt: at,
         updatedAt: at,
@@ -166,6 +168,13 @@ export function createActions({ store, http, now, newId, notify }: ActionDeps) {
     setEstimate(taskId: string, estimateMinutes: number | null) {
       return patchTask(taskId, { estimateMinutes }, () =>
         http("PATCH", `/api/tasks/${taskId}`, Task, { estimateMinutes }),
+      );
+    },
+
+    /** Null leaves it to the coach. */
+    setUrgency(taskId: string, urgency: Urgency | null) {
+      return patchTask(taskId, { urgency }, () =>
+        http("PATCH", `/api/tasks/${taskId}`, Task, { urgency }),
       );
     },
 

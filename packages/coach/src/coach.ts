@@ -3,6 +3,7 @@ import {
   type CareTimer,
   type CreateTaskBody,
   type CreateTimerBody,
+  dayOf,
   type Hype,
   LIMITS,
   type Nudge,
@@ -25,7 +26,7 @@ import * as Layer from "effect/Layer";
 import { Agent, changedFields, type Image, type StoredChange, toAgentChange } from "./changes.ts";
 import { Settings } from "./config.ts";
 import { Decisions } from "./decider.ts";
-import { Alarm, Events } from "./host.ts";
+import { Alarm, Events, TimeZone } from "./host.ts";
 import { newId } from "./ids.ts";
 import { Meter } from "./meter.ts";
 import { candidates, nextQuestion, suggestedTask } from "./next.ts";
@@ -40,6 +41,7 @@ import {
 import { isWorthChecking, riskOf, riskQuestion } from "./risk.ts";
 import { sizeQuestion, suggestedMinutes } from "./size.ts";
 import { Store } from "./store.ts";
+import { DAY_MS, dayOfAnswer, dayQuestion, isDated, NO_DAY, urgencyQuestion } from "./timing.ts";
 import { Writer } from "./writer.ts";
 
 /** Something the coach owes the user. `key` names it, so it never runs twice at once. */
@@ -69,6 +71,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     const decider = yield* Decisions;
     const events = yield* Events;
     const alarm = yield* Alarm;
+    const timeZone = yield* TimeZone;
     const settings = yield* Settings;
     const running = yield* FiberMap.make<string, void, never>();
 
@@ -207,6 +210,49 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       return typeof decision === "string" ? null : suggestedMinutes(decision.answers);
     });
 
+    /** Guesses when a task should be done. Like a size, a guess that fails is dropped. */
+    const timeTask = Effect.fn("Coach.timeTask")(function* (claim: {
+      readonly taskId: string;
+      readonly writtenAt: number;
+    }) {
+      const task = yield* store.task(claim.taskId);
+      const guess = task && (yield* guessTiming(task, claim.writtenAt));
+      const now = yield* Clock.currentTimeMillis;
+      const timing = yield* transaction(
+        guess
+          ? store.writeTiming(claim, guess)
+          : Effect.as(store.failTiming(claim, now + DAY_MS), undefined),
+      );
+      if (timing) yield* events.publish({ type: "task.timed", timing });
+    });
+
+    const guessTiming = Effect.fnUntraced(function* (task: Task, writtenAt: number) {
+      if (!decider) return undefined;
+      const now = yield* Clock.currentTimeMillis;
+      const zone = yield* timeZone;
+      const ask = <Q extends Parameters<typeof decider.decide>[1]>(question: {
+        readonly state: object;
+        readonly questions: Q;
+      }) =>
+        meter.spend({
+          trigger: "timing",
+          runId: `timing:${task.id}`,
+          model: decider,
+          // In the worst case every character is a token.
+          most: JSON.stringify(question).length,
+          ask: decider.decide(question.state, question.questions),
+        });
+      const first = yield* ask(urgencyQuestion(task));
+      if (typeof first === "string") return undefined;
+      const urgency = first.answers.urgency.value;
+      if (!isDated(first.answers)) return { urgency, ...NO_DAY };
+      const days = { today: dayOf(now, zone), written: dayOf(writtenAt, zone) };
+      const second = yield* ask(dayQuestion(task, days));
+      return typeof second === "string"
+        ? undefined
+        : { urgency, ...dayOfAnswer(second.answers, now) };
+    });
+
     /** Suggests what to start a session with, if one task stands out. Like a size, it is only an offer. */
     const suggestNext = Effect.fn("Coach.suggestNext")(function* (sessionId: string) {
       const taskId = yield* pickNext(sessionId);
@@ -271,6 +317,8 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       }));
       for (const { taskId } of yield* store.undecidedSizes)
         jobs.push({ key: `size:${taskId}`, run: sizeTask(taskId) });
+      for (const claim of yield* store.dueTimings(now))
+        jobs.push({ key: `timing:${claim.taskId}:${claim.writtenAt}`, run: timeTask(claim) });
       for (const change of yield* store.uncheckedChanges)
         jobs.push({ key: `risk:${change.id}`, run: checkChange(change) });
       const undecided = yield* store.undecidedNext;
@@ -402,6 +450,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
                 return yield* refuse("conflict", "There is no room for this task any more.");
               const task = { ...before, updatedAt: now };
               yield* store.insertTask(task);
+              yield* claimTiming(task);
               undone.push({ type: "task.upserted", task });
               continue;
             }
@@ -424,6 +473,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
               updatedAt: now,
             });
             if (task) undone.push({ type: "task.upserted", task });
+            if (task && isRewritten(before, after)) yield* claimTiming(task);
             // It was not finished after all, so finishing it is still worth a cheer.
             if (fields.includes("status") && after.completedAt !== null)
               yield* store.deleteHype(after.id, after.completedAt);
@@ -509,6 +559,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         status: "open",
         parentId,
         estimateMinutes: input.estimateMinutes ?? null,
+        urgency: input.urgency ?? null,
         order: siblings.reduce((max, other) => Math.max(max, other.order), 0) + 1,
         createdAt: now,
         updatedAt: now,
@@ -516,10 +567,19 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       } satisfies Task;
     });
 
-    /** The coach guesses how long a new task takes, unless its estimate is given. */
+    /** Has the coach guess when a task should be done, now that it has a new text. Steps go with their task. */
+    const claimTiming = (task: Task) =>
+      decider && task.parentId === null && task.status === "open"
+        ? store.claimTiming(task.id, task.updatedAt)
+        : Effect.void;
+    const isRewritten = (before: Task, after: Task) =>
+      before.title !== after.title || before.notes !== after.notes;
+
+    /** The coach guesses how long a new task takes, unless its estimate is given, and when to do it. */
     const insertTask = Effect.fnUntraced(function* (task: Task) {
       yield* store.insertTask(task);
       if (decider && task.estimateMinutes === null) yield* store.claimSize(task.id, task.createdAt);
+      yield* claimTiming(task);
     });
 
     const createTask = Effect.fn("Coach.createTask")(function* (input: CreateTaskBody) {
@@ -579,7 +639,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
     /** Completing a task records when, and has the coach write a short celebration, once per task. */
     const updateTask = Effect.fn("Coach.updateTask")(function* (id: string, body: UpdateTaskBody) {
       const now = yield* Clock.currentTimeMillis;
-      const { task, claimed, noted } = yield* transaction(
+      const { task, noted } = yield* transaction(
         Effect.gen(function* () {
           const before = yield* store.task(id);
           if (!before) return yield* noTask(id);
@@ -593,16 +653,16 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
           if (!updated) return yield* noTask(id);
           if (updated.estimateMinutes !== null || completing || updated.title !== before.title)
             yield* store.deleteSize(id);
-          const hype = completing
-            ? yield* store.claimHype({
-                taskId: id,
-                taskTitle: updated.title,
-                sessionId: (yield* store.openSession)?.id ?? null,
-                message: null,
-                source: null,
-                createdAt: now,
-              })
-            : undefined;
+          if (isRewritten(before, updated)) yield* claimTiming(updated);
+          if (completing)
+            yield* store.claimHype({
+              taskId: id,
+              taskTitle: updated.title,
+              sessionId: (yield* store.openSession)?.id ?? null,
+              message: null,
+              source: null,
+              createdAt: now,
+            });
           const change =
             changedFields(before, updated).length > 0
               ? yield* note(
@@ -615,12 +675,12 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
                   { tasks: [{ before, after: updated }] },
                 )
               : undefined;
-          return { task: updated, claimed: hype !== undefined, noted: change };
+          return { task: updated, noted: change };
         }),
       );
       yield* events.publish({ type: "task.upserted", task });
       yield* publishNote(noted);
-      if (claimed || noted) yield* kick;
+      yield* kick;
       return task;
     });
 
@@ -891,6 +951,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         nudges: session ? yield* store.nudges(session.id) : [],
         hypes: yield* store.hypes(20),
         sizes: yield* store.sizes,
+        timings: yield* store.timings,
         next: (session && (yield* store.next(session.id))) ?? null,
         budget: yield* meter.budget,
       };

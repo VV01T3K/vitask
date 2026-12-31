@@ -36,3 +36,8 @@ export class Events extends Context.Service<
   Events,
   { readonly publish: (event: ServerEvent) => Effect.Effect<void> }
 >()("@vitask/coach/Events") {}
+
+/** Where the user is, as an IANA time zone: it says when their days begin. */
+export const TimeZone = Context.Reference<Effect.Effect<string>>("@vitask/coach/TimeZone", {
+  defaultValue: () => Effect.succeed("UTC"),
+});

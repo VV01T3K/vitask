@@ -17,6 +17,7 @@ import {
   TimerInstructions,
   TimerInterval,
   TimerPurpose,
+  Urgency,
 } from "@vitask/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -50,6 +51,12 @@ const details = {
     Schema.NullOr(EstimateMinutes).annotate({ description: "How long it should take, in minutes" }),
   ),
 };
+const urgency = optional(
+  Schema.NullOr(Urgency).annotate({
+    description:
+      "Which part of the list it is in. Leave it out, or null, to let the app decide from the text; name days and deadlines in the title",
+  }),
+);
 const label = CreateTimerBody.fields.label.pipe(
   Schema.annotateEncoded({
     description: `The timer's name, like Hydration; at most ${LIMITS.timerLabel} characters`,
@@ -109,6 +116,7 @@ export const TOOLS = {
         Schema.Struct({
           title,
           ...details,
+          urgency,
           parentId: optional(
             Id.annotate({ description: "Set it to add this as a step of an existing task" }),
           ),
@@ -133,6 +141,7 @@ export const TOOLS = {
       id,
       title: optional(title),
       ...details,
+      urgency,
       status: optional(TaskStatus),
     }),
     run: ({ id, ...body }) =>
@@ -188,12 +197,13 @@ export const TOOLS = {
 export type ToolName = keyof typeof TOOLS;
 
 // Agents read these, so they hold what helps an agent and not the bookkeeping.
-const taskView = ({ id, title, notes, status, estimateMinutes }: Task) => ({
+const taskView = ({ id, title, notes, status, estimateMinutes, urgency }: Task) => ({
   id,
   title,
   status,
   ...(notes === "" ? {} : { notes }),
   ...(estimateMinutes === null ? {} : { estimateMinutes }),
+  ...(urgency === null ? {} : { urgency }),
 });
 const timerView = ({ id, label, purpose, instructions, intervalSeconds, enabled }: CareTimer) => ({
   id,

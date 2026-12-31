@@ -24,7 +24,7 @@ export function createClient(): Client {
   });
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const socket: LiveSocket = new LiveSocket(
-    `${protocol}//${location.host}${WS_PATH}?protocol=${PROTOCOL_VERSION}`,
+    `${protocol}//${location.host}${WS_PATH}?protocol=${PROTOCOL_VERSION}&timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,
     store.dispatch,
     {
       createSocket: (url) => new WebSocket(url),
