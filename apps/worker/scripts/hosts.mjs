@@ -29,6 +29,11 @@ export async function standInForGroq({ answer, delayMs = 0 }) {
     const { model, messages, questions } = JSON.parse(body);
     if (questions) {
       const answers = Object.entries(questions).map(([id, { type, criteria }]) => {
+        if (type === "choice") {
+          // The last option, so that a test can tell it was chosen.
+          const choice = Object.keys(criteria).at(-1);
+          return [id, { type, choice, probabilities: { [choice]: 0.95 }, confidence: 0.95 }];
+        }
         if (type !== "score") throw new Error(`The stand-in cannot answer a ${type} question`);
         const score = Math.floor(criteria.length / 2);
         return [id, { type, score, legend: {}, probabilities: { [score]: 0.9 }, confidence: 0.9 }];

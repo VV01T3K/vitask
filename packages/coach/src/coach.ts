@@ -28,6 +28,7 @@ import { Decisions } from "./decider.ts";
 import { Alarm, Events } from "./host.ts";
 import { newId } from "./ids.ts";
 import { Meter } from "./meter.ts";
+import { candidates, nextQuestion, suggestedTask } from "./next.ts";
 import {
   HYPE_SYSTEM,
   hypePrompt,
@@ -205,6 +206,40 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       return typeof decision === "string" ? null : suggestedMinutes(decision.answers);
     });
 
+    /** Suggests what to start a session with, if one task stands out. Like a size, it is only an offer. */
+    const suggestNext = Effect.fn("Coach.suggestNext")(function* (sessionId: string) {
+      const taskId = yield* pickNext(sessionId);
+      const next = yield* transaction(
+        Effect.gen(function* () {
+          // While the model was choosing, the user may have ended the session or finished the task.
+          const session = yield* store.session(sessionId);
+          const task = taskId === undefined ? undefined : yield* store.task(taskId);
+          if (session?.status === "active" && task?.status === "open")
+            return yield* store.writeNext({ sessionId, taskId: task.id });
+          yield* store.deleteNext(sessionId);
+          return undefined;
+        }),
+      );
+      if (next) yield* events.publish({ type: "task.suggested", next });
+    });
+
+    const pickNext = Effect.fnUntraced(function* (sessionId: string) {
+      const tasks = candidates(yield* store.tasks);
+      if (!decider || tasks.length < 2) return undefined;
+      const { state, questions } = nextQuestion(tasks, yield* Clock.currentTimeMillis);
+      const decision = yield* meter.spend({
+        trigger: "next",
+        runId: `next:${sessionId}`,
+        model: decider,
+        // In the worst case every character is a token.
+        most: JSON.stringify({ state, questions }).length,
+        ask: decider.decide(state, questions),
+      });
+      return typeof decision === "string"
+        ? undefined
+        : suggestedTask(tasks, decision.answers.next)?.id;
+    });
+
     /** Everything that is due at `now`. */
     const dueJobs = Effect.fnUntraced(function* (now: number) {
       const jobs: Job[] = (yield* store.unwrittenHypes).map((hype) => ({
@@ -213,6 +248,12 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
       }));
       for (const { taskId } of yield* store.undecidedSizes)
         jobs.push({ key: `size:${taskId}`, run: sizeTask(taskId) });
+      const undecided = yield* store.undecidedNext;
+      if (undecided)
+        jobs.push({
+          key: `next:${undecided.sessionId}`,
+          run: suggestNext(undecided.sessionId),
+        });
       const session = yield* store.openSession;
       if (session?.status === "wrapping_up")
         jobs.push({ key: `wrapup:${session.id}`, run: wrapUp(session) });
@@ -728,6 +769,8 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
             debriefSource: null,
           };
           yield* store.insertSession(created);
+          if (decider && candidates(yield* store.tasks).length > 1)
+            yield* store.claimNext(created.id, now);
           return {
             session: created,
             started: yield* setTimers(now),
@@ -813,6 +856,7 @@ export class Coach extends Context.Service<Coach>()("@vitask/coach/Coach", {
         nudges: session ? yield* store.nudges(session.id) : [],
         hypes: yield* store.hypes(20),
         sizes: yield* store.sizes,
+        next: (session && (yield* store.next(session.id))) ?? null,
         budget: yield* meter.budget,
       };
     });

@@ -53,13 +53,14 @@ carries changes from the server.
 A Durable Object can be evicted or crash at any moment, so the coach keeps nothing important in memory and has no job
 queue either. What it still owes the user can be read from its tables:
 
-| Row                                              | Means                 |
-| ------------------------------------------------ | --------------------- |
-| a hype without a message                         | write the celebration |
-| a timer whose `nextFireAt` has passed            | write a nudge         |
-| a size without minutes                           | guess the task's size |
-| a session that is `wrapping_up`                  | write the debrief     |
-| an `active` session whose `maxEndsAt` has passed | end it, then as above |
+| Row                                              | Means                     |
+| ------------------------------------------------ | ------------------------- |
+| a hype without a message                         | write the celebration     |
+| a timer whose `nextFireAt` has passed            | write a nudge             |
+| a size without minutes                           | guess the task's size     |
+| a `next` without a task                          | pick a task to start with |
+| a session that is `wrapping_up`                  | write the debrief         |
+| an `active` session whose `maxEndsAt` has passed | end it, then as above     |
 
 `Coach.wake` (`packages/coach/src/coach.ts`) does everything that is due, then sets the object's one alarm to the next
 moment something will be. Each job writes its result in the same transaction that makes it no longer due. So a crash at
@@ -78,7 +79,8 @@ results, or none.
   answer it uses the fallback. Every attempt is logged in `turns`.
 - **Suggestions.** With a decision model (`AI_DECIDER`, `src/decider.ts`), the coach guesses how long each new task without
   an estimate takes (`src/size.ts`). Such a model writes no text: it answers typed questions and says how sure it is. A guess
-  that fails or is not sure enough is dropped, and never tried again. `Meter` keeps both kinds of model within the budgets.
+  that fails or is not sure enough is dropped, and never tried again. When a session starts with two or more open tasks, it
+  also picks the one to start with (`src/next.ts`), and says so only when that task clearly stands out, such as one that is due. `Meter` keeps both kinds of model within the budgets.
 
 Tests run the coach on Effect's `TestClock`, so hours of timers pass in milliseconds. The integration test kills the
 server while a text is being written, while a timer falls due and before one does, and checks that each result arrives
@@ -147,6 +149,7 @@ schemas. Migrations: `packages/coach/src/migrations.ts`.
 | `nudges`     | One row per timer fire, and when the user dismissed it                                 |
 | `hypes`      | One celebration per completed task                                                     |
 | `sizes`      | The coach's guess at how long a task without an estimate takes                         |
+| `next`       | The task the coach suggests to start the latest session with                           |
 | `turns`      | One row per model request: trigger, model, tokens, cost, latency, outcome              |
 | `changes`    | What the user's own agents changed, with the rows before and after, for the undo       |
 | `migrations` | Applied migrations                                                                     |
@@ -166,7 +169,7 @@ Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server 
 
 - On connect the server sends `hello` with a full `Snapshot`, in the transaction that read it, so every later change
   comes after it. It holds the server's clock, for countdowns on a computer whose own clock is off. Then, one event per change: `task.upserted`,
-  `task.deleted`, `timer.upserted`, `timer.deleted`, `session.updated`, `nudge`, `nudge.dismissed`, `hype`, `task.sized`, `turn.logged`,
+  `task.deleted`, `timer.upserted`, `timer.deleted`, `session.updated`, `nudge`, `nudge.dismissed`, `hype`, `task.sized`, `task.suggested`, `turn.logged`,
   `budget.updated`, `agent.change` (also when one is undone).
 - Client messages: `ping` (answered with `pong`, without waking a hibernating object) and `resync` (answered with a new
   `hello`). Anything else gets an `error`.
@@ -212,7 +215,7 @@ Defined in `packages/protocol/src/ws.ts`. Path `/api/ws?protocol=3`; the server 
 - **Human check** (`src/human.ts`): with `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, a workspace gets AI only after
   Cloudflare Turnstile found its visitor human, once. The dashboard asks `GET /api/human`, loads Cloudflare's script only if
   the check is still due, and posts the token, which the object has Cloudflare confirm. Most people see nothing of it. Until
-  then, or when a browser blocks it, everything works with the canned texts and without size suggestions. This holds for
+  then, or when a browser blocks it, everything works with the canned texts and without suggestions. This holds for
   accounts too, as a script can make those. A workspace that only an agent uses gets no AI until its user opens the app.
 - Anyone may register an agent's app, as MCP asks. So bodies under `/api/auth` are limited to 16 KB, and apps that no user
   allows are deleted after a day (`deleteUnusedClients`).

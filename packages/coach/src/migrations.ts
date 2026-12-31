@@ -144,6 +144,14 @@ const MIGRATIONS = {
       createdAt INTEGER NOT NULL
     )`;
   }),
+  "0005_next": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE next (
+      sessionId TEXT PRIMARY KEY,
+      taskId TEXT,
+      createdAt INTEGER NOT NULL
+    )`;
+  }),
 };
 
 export const migrate = Migrator.make({})({

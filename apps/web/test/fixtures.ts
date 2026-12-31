@@ -99,6 +99,7 @@ export function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     nudges: [],
     hypes: [],
     sizes: [],
+    next: null,
     budget: { dailyTokenLimit: 200_000, tokensUsedToday: 0 },
     ...overrides,
   };

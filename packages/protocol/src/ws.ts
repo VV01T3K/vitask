@@ -7,6 +7,7 @@ import {
   CareTimer,
   Hype,
   Id,
+  NextTask,
   Nudge,
   Session,
   Task,
@@ -36,6 +37,7 @@ const events = [
   message("nudge.dismissed", { nudge: Nudge }),
   message("hype", { hype: Hype }),
   message("task.sized", { size: TaskSize }),
+  message("task.suggested", { next: NextTask }),
   /** An agent changed something, or the user undid it; comes after the events of the change itself. */
   message("agent.change", { change: AgentChange }),
   message("turn.logged", { turn: TurnLogEntry }),

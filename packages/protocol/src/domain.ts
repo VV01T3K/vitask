@@ -136,6 +136,10 @@ export type Hype = typeof Hype.Type;
 export const TaskSize = Schema.Struct({ taskId: Id, minutes: EstimateMinutes });
 export type TaskSize = typeof TaskSize.Type;
 
+/** The task the coach suggests to start a session with. */
+export const NextTask = Schema.Struct({ sessionId: Id, taskId: Id });
+export type NextTask = typeof NextTask.Type;
+
 /** What a user's own agent (Claude, ChatGPT, Cursor...) can do in the workspace over MCP. */
 export const AgentAction = Schema.Literals([
   "task.created",
@@ -183,7 +187,7 @@ export const agentName = (name: string | null | undefined) =>
   name?.replace(/\p{C}/gu, "").trim().slice(0, 60) || "An agent";
 
 /** What a model request was for. */
-export const Trigger = Schema.Literals(["hype", "nudge", "wrapup", "size"]);
+export const Trigger = Schema.Literals(["hype", "nudge", "wrapup", "size", "next"]);
 export type Trigger = typeof Trigger.Type;
 
 export const TurnOutcome = Schema.Literals(["ok", "error", "length", "budget_exhausted"]);

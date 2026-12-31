@@ -7,7 +7,7 @@ import { describeError } from "../../lib/errors.ts";
 import { clockTime } from "../../lib/format.ts";
 import { useActions, useAppState } from "../../state/client.tsx";
 import type { State, UiError } from "../../state/types.ts";
-import { viewTasks } from "../../state/view.ts";
+import { suggestedNext, viewTasks } from "../../state/view.ts";
 import { buttonClass } from "../ui.tsx";
 import { WrapUpModal, type WrapUpStats } from "./WrapUpModal.tsx";
 
@@ -25,6 +25,7 @@ export function SessionHeader() {
   const session = server?.session ?? null;
   const active = session?.status === "active";
   const tasks = viewTasks({ server, ops });
+  const next = suggestedNext({ server, ops });
   const open = tasks.filter((task) => task.status === "open" && task.parentId === null).length;
   const doneThisSession = session
     ? tasks.filter(
@@ -131,6 +132,18 @@ export function SessionHeader() {
           </button>
         )}
       </div>
+      {next ? (
+        <p
+          className="text-vitask-text-secondary flex w-full min-w-0 items-center gap-2 text-sm"
+          role="status"
+        >
+          <Sparkle aria-hidden="true" className="text-vitask-teal shrink-0" size={12} />
+          <span className="shrink-0">Start with</span>
+          <strong className="text-vitask-text-primary truncate font-medium" title={next.title}>
+            {next.title}
+          </strong>
+        </p>
+      ) : null}
       {wrapUp ? (
         <WrapUpModal
           error={wrapUp.error}
