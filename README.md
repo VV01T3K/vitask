@@ -209,7 +209,7 @@ Details: [docs/deploy.md](docs/deploy.md).
 
 ## v1 → v2
 
-v1 ([tag `v1-mvp`](https://github.com/VV01T3K/vitask/tree/v1-mvp)) was a 3-day MVP: TanStack Start with SSR, an
+v1 ([tag `v1-mvp`](https://github.com/voitechy/vitask/tree/v1-mvp)) was a 3-day MVP: TanStack Start with SSR, an
 ASP.NET Core API with in-memory SQLite, and stateless one-shot Groq calls for hype, nudges and the wrap-up. Timers ran
 in the browser and data lived in memory.
 
