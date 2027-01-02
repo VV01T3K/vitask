@@ -5,7 +5,7 @@ import { PROTOCOL_VERSION } from "@vitask/protocol";
 import { AGENT_SCOPE, mcpUrl } from "./auth.ts";
 import { TOOLS } from "./tools.ts";
 
-const REPOSITORY = "https://github.com/VV01T3K/vitask";
+const REPOSITORY = "https://github.com/voitechy/vitask";
 export const MCP_VERSION = `${PROTOCOL_VERSION}.0.0`;
 
 const authMd = (app: string) => `# auth.md
